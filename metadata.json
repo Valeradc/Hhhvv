@@ -1,0 +1,6 @@
+{
+  "name": "Aura Habit - Telegram Web App",
+  "description": "Премиальный календарь-трекер привычек для Telegram с ультра-современным неоморфным дизайном, интерактивом и аналитикой.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
