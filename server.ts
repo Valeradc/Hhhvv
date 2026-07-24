@@ -39,6 +39,64 @@ async function startServer() {
     }
   });
 
+  // API Route: Telegram Webhook Handler
+  app.post('/api/telegram-webhook', async (req, res) => {
+    try {
+      const botToken = process.env.TELEGRAM_BOT_TOKEN;
+      const appUrl = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
+
+      const update = req.body;
+      if (update && update.message && update.message.chat) {
+        const chatId = update.message.chat.id;
+        const text = update.message.text || '';
+
+        if (text.startsWith('/start') && botToken) {
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: '👋 Добро пожаловать в *Aura Habit Tracker*!\n\nНажмите кнопку ниже, чтобы открыть ваш персональный трекер привычек:',
+              parse_mode: 'Markdown',
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    {
+                      text: '🚀 Открыть Aura Habit',
+                      web_app: { url: appUrl }
+                    }
+                  ]
+                ]
+              }
+            })
+          });
+        }
+      }
+      res.sendStatus(200);
+    } catch (err) {
+      console.error('Telegram Webhook Error:', err);
+      res.sendStatus(200);
+    }
+  });
+
+  // API Route: Setup Webhook automatically
+  app.get('/api/setup-telegram-webhook', async (req, res) => {
+    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    if (!botToken) {
+      return res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is missing in environment variables' });
+    }
+    const host = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
+    const webhookUrl = `${host}/api/telegram-webhook`;
+    
+    try {
+      const resp = await fetch(`https://api.telegram.org/bot${botToken}/setWebhook?url=${encodeURIComponent(webhookUrl)}`);
+      const data = await resp.json();
+      res.json({ webhookUrl, telegramResponse: data });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
