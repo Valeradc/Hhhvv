@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Habit, HabitLog, Tag, ThemeMode } from '../types';
 import { formatDateKey, isSameDay } from '../utils/dateUtils';
 import { triggerHaptic } from '../utils/telegram';
@@ -12,7 +12,7 @@ interface MonthViewCalendarProps {
   tags: Tag[];
   selectedTag: string;
   onSelectTag: (tagId: string) => void;
-  onAddCustomTag: (name: string) => void;
+  onAddCustomTag?: (name: string) => void;
   theme: ThemeMode;
 }
 
@@ -41,10 +41,6 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
   // Selected weekday column highlights (0 = SUN, 1 = MON, ... 6 = SAT)
   const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([]);
 
-  // State for new tag input
-  const [isAddingTag, setIsAddingTag] = useState(false);
-  const [newTagName, setNewTagName] = useState('');
-
   const year = currentMonthDate.getFullYear();
   const month = currentMonthDate.getMonth();
 
@@ -67,16 +63,6 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
         ? prev.filter((i) => i !== weekdayIdx)
         : [...prev, weekdayIdx]
     );
-  };
-
-  // Add Custom Tag
-  const handleCreateTagSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTagName.trim()) return;
-    triggerHaptic('success');
-    onAddCustomTag(newTagName.trim());
-    setNewTagName('');
-    setIsAddingTag(false);
   };
 
   // Calculate calendar grid cells
@@ -230,9 +216,9 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
           const isHighlightedColumn = selectedWeekdays.includes(cell.dayOfWeek);
           const cellBadges = getBadgesForDate(cell.dateKey, cell.date);
 
-          // Opacity rule: past dates dimmed, today & future normal
-          const isDimmed = cell.isPast && !cell.isCurrentMonth;
-          const isPastCurrentMonth = cell.isPast && cell.isCurrentMonth;
+          // Opacity rule: past dates noticeably dimmed, today & future normal full brightness
+          const isPastInMonth = cell.isPast && cell.isCurrentMonth;
+          const isPastOutsideMonth = cell.isPast && !cell.isCurrentMonth;
 
           return (
             <button
@@ -251,9 +237,9 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
                     ? 'bg-[#202023] hover:bg-[#28282c] border border-white/5'
                     : 'bg-white hover:bg-slate-100 border border-slate-200 shadow-sm'
                   : theme === 'dark'
-                  ? 'bg-[#151517]/50 border border-transparent text-neutral-600'
-                  : 'bg-slate-200/50 border border-transparent text-slate-400'
-              } ${isPastCurrentMonth ? 'opacity-80' : ''} ${isDimmed ? 'opacity-30' : ''}`}
+                  ? 'bg-[#151517]/40 border border-transparent text-neutral-600'
+                  : 'bg-slate-200/40 border border-transparent text-slate-400'
+              } ${isPastInMonth ? 'opacity-40 hover:opacity-70' : isPastOutsideMonth ? 'opacity-20' : 'opacity-100'}`}
             >
               {/* Top Row: Day Number + Today Indicator */}
               <div className="flex items-center justify-between w-full">
@@ -262,15 +248,17 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
                     isSelectedDate
                       ? 'text-white font-black'
                       : cell.isCurrentMonth
-                      ? theme === 'dark' ? 'text-white' : 'text-slate-900'
-                      : 'text-neutral-500'
+                      ? cell.isPast
+                        ? theme === 'dark' ? 'text-neutral-400 font-medium' : 'text-slate-400 font-medium'
+                        : theme === 'dark' ? 'text-white font-extrabold' : 'text-slate-900 font-extrabold'
+                      : 'text-neutral-500 font-medium'
                   }`}
                 >
                   {cell.dayNumber}
                 </span>
 
                 {isToday && !isSelectedDate && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-sm" />
+                  <span className="w-2 h-2 rounded-full bg-amber-400 shadow-sm shadow-amber-400/50" title="Сегодня" />
                 )}
               </div>
 
@@ -332,38 +320,6 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
               </button>
             );
           })}
-
-          {/* "+ Tag" custom creation button */}
-          {isAddingTag ? (
-            <form onSubmit={handleCreateTagSubmit} className="flex items-center gap-1">
-              <input
-                type="text"
-                autoFocus
-                value={newTagName}
-                onChange={(e) => setNewTagName(e.target.value)}
-                placeholder="Имя тега..."
-                className="px-2.5 py-1 text-xs rounded-full bg-[#2a2a2e] text-white border border-white/20 focus:outline-none focus:ring-1 focus:ring-white"
-              />
-              <button
-                type="submit"
-                className="p-1 rounded-full bg-white text-black text-xs font-bold"
-              >
-                <Check className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          ) : (
-            <button
-              onClick={() => setIsAddingTag(true)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap flex items-center gap-1 border border-dashed transition-all ${
-                theme === 'dark'
-                  ? 'border-neutral-600 text-neutral-400 hover:text-white hover:border-neutral-400'
-                  : 'border-slate-300 text-slate-500 hover:text-slate-900 hover:border-slate-500'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Тег</span>
-            </button>
-          )}
         </div>
       </div>
 

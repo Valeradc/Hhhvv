@@ -2,11 +2,7 @@ import { Habit, HabitLog, Tag } from '../types';
 import { formatDateKey } from '../utils/dateUtils';
 
 export const INITIAL_TAGS: Tag[] = [
-  { id: 'all', name: 'Все', icon: '•' },
-  { id: 'personal', name: 'Личное', icon: '🧘' },
-  { id: 'work', name: 'Работа', icon: '💼' },
-  { id: 'health', name: 'Здоровье', icon: '❤️' },
-  { id: 'finance', name: 'Финансы', icon: '💰' }
+  { id: 'all', name: 'all', icon: '•' }
 ];
 
 export const INITIAL_HABITS: Habit[] = [];

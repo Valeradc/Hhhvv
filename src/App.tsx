@@ -19,10 +19,10 @@ import { MonthViewCalendar } from './components/MonthViewCalendar';
 import { SearchAndVoiceBar } from './components/SearchAndVoiceBar';
 import { CreateHabitModal } from './components/CreateHabitModal';
 
-const LOCAL_STORAGE_HABITS_KEY = 'aura_habits_v5';
-const LOCAL_STORAGE_LOGS_KEY = 'aura_habit_logs_v5';
-const LOCAL_STORAGE_TAGS_KEY = 'aura_tags_v5';
-const LOCAL_STORAGE_THEME_KEY = 'aura_theme_v5';
+const LOCAL_STORAGE_HABITS_KEY = 'aura_habits_v6';
+const LOCAL_STORAGE_LOGS_KEY = 'aura_habit_logs_v6';
+const LOCAL_STORAGE_TAGS_KEY = 'aura_tags_v6';
+const LOCAL_STORAGE_THEME_KEY = 'aura_theme_v6';
 
 export default function App() {
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
@@ -230,7 +230,6 @@ export default function App() {
           tags={tags}
           selectedTag={selectedTag}
           onSelectTag={setSelectedTag}
-          onAddCustomTag={handleAddCustomTag}
           theme={theme}
         />
 
