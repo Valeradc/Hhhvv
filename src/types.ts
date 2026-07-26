@@ -2,20 +2,28 @@ export type HabitStatus = 'done' | 'skipped' | 'unmarked';
 
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening' | 'anytime';
 
-export type Category = 'health' | 'sport' | 'mind' | 'productivity' | 'creative' | 'lifestyle';
+export type Category = string;
+
+export interface Tag {
+  id: string;
+  name: string;
+  color?: string;
+  icon?: string;
+}
 
 export interface Habit {
   id: string;
   title: string;
-  category: Category;
+  category: Category; // Matches tag id or custom category
   icon: string; // Emoji or Lucide icon key
-  color: string; // Hex string e.g. '#FFD700'
+  color: string; // Hex string e.g. '#FF453A'
   timeOfDay: TimeOfDay;
   targetCount: number;
   unit: string;
   createdDate: string; // YYYY-MM-DD
   archived?: boolean;
   notes?: string;
+  date?: string; // Optional specific date string YYYY-MM-DD
 }
 
 export interface HabitLog {
@@ -34,6 +42,8 @@ export interface DayProgress {
   percent: number;
 }
 
+export type ThemeMode = 'dark' | 'light';
+
 export type TabType = 'home' | 'calendar' | 'analytics' | 'profile';
 
 export interface TelegramUser {
@@ -44,3 +54,4 @@ export interface TelegramUser {
   photo_url?: string;
   language_code?: string;
 }
+

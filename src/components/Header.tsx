@@ -1,85 +1,64 @@
 import React from 'react';
-import { Flame, Plus, Sparkles, Calendar as CalendarIcon, User as UserIcon } from 'lucide-react';
-import { TelegramUser } from '../types';
+import { Sun, Moon, User } from 'lucide-react';
+import { TelegramUser, ThemeMode } from '../types';
+import { triggerHaptic } from '../utils/telegram';
 
 interface HeaderProps {
   user: TelegramUser | null;
-  selectedDateTitle: string;
-  totalStreak: number;
-  onOpenCreateHabit: () => void;
-  onOpenAiCoach: () => void;
-  onOpenCalendarModal: () => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
-  user,
-  selectedDateTitle,
-  totalStreak,
-  onOpenCreateHabit,
-  onOpenAiCoach,
-  onOpenCalendarModal,
-}) => {
-  const userDisplayName = user?.first_name 
+export const Header: React.FC<HeaderProps> = ({ user, theme, onToggleTheme }) => {
+  const userDisplayName = user?.first_name
     ? `${user.first_name}${user.last_name ? ' ' + user.last_name : ''}`
-    : 'Алекс';
+    : 'Telegram User';
 
   const avatarInitial = userDisplayName.charAt(0).toUpperCase();
 
   return (
-    <header className="px-4 pt-4 pb-2 flex items-center justify-between sticky top-0 bg-[#0a0a0a]/90 backdrop-blur-md z-30 border-b border-white/5">
-      {/* Left: User Profile badge */}
-      <div className="flex items-center gap-3">
-        {user?.photo_url ? (
-          <img
-            src={user.photo_url}
-            alt={userDisplayName}
-            className="w-10 h-10 rounded-full border border-[#FFD700]/30 object-cover shadow-sm"
-          />
-        ) : (
-          <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#1f1f26] to-[#2b2b36] border border-white/10 flex items-center justify-center text-[#FFD700] font-bold text-sm shadow-inner">
-            {avatarInitial}
-          </div>
-        )}
-        <div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-400">Привет, {userDisplayName} 👋</span>
-          </div>
-          <h1 className="text-lg font-bold tracking-tight text-white flex items-center gap-2">
-            Aura Habit
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#FFD700]/10 text-[#FFD700] border border-[#FFD700]/20 font-mono uppercase tracking-wider">
-              TWA
-            </span>
-          </h1>
+    <header className="relative w-full pt-4 pb-2 px-4 flex items-center justify-center select-none">
+      {/* Centered Telegram Profile Avatar */}
+      <div className="flex flex-col items-center justify-center group cursor-pointer">
+        <div className="relative">
+          {user?.photo_url ? (
+            <img
+              src={user.photo_url}
+              alt={userDisplayName}
+              className="w-12 h-12 rounded-full object-cover border-2 border-white/20 shadow-lg group-hover:scale-105 transition-all"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-neutral-800 border-2 border-white/20 flex items-center justify-center text-white font-bold text-base shadow-lg group-hover:scale-105 transition-all">
+              {avatarInitial || <User className="w-5 h-5 text-neutral-300" />}
+            </div>
+          )}
+          {/* Online / Synced Telegram status dot */}
+          <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-[#121214]" />
         </div>
+        <span className="text-[11px] font-medium text-neutral-400 mt-1 max-w-[120px] truncate">
+          {userDisplayName}
+        </span>
       </div>
 
-      {/* Right Actions: AI Coach, Calendar Quick, Streak counter, Add Habit */}
-      <div className="flex items-center gap-2">
-        {/* Streak Pill */}
-        <div 
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 font-mono text-xs font-semibold amber-glow"
-          title="Текущая серия выполненных дней"
-        >
-          <Flame className="w-3.5 h-3.5 fill-amber-400 text-amber-400 animate-pulse" />
-          <span>{totalStreak} дн.</span>
-        </div>
-
-        {/* AI Habit Coach button */}
+      {/* Theme Toggle Button (Positioned to the right and slightly top) */}
+      <div className="absolute right-4 top-4">
         <button
-          onClick={onOpenAiCoach}
-          className="p-2 rounded-full bg-[#1c1c24] border border-white/10 text-[#FFD700] hover:bg-[#252530] transition-transform active:scale-95 shadow-sm"
-          title="AI Советник по привычкам"
+          onClick={() => {
+            triggerHaptic('light');
+            onToggleTheme();
+          }}
+          className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 shadow-md border ${
+            theme === 'dark'
+              ? 'bg-[#212124] text-amber-300 border-white/10 hover:bg-[#2c2c30]'
+              : 'bg-white text-amber-600 border-slate-200 hover:bg-slate-100'
+          }`}
+          title={theme === 'dark' ? 'Переключить на светлую тему' : 'Переключить на темную тему'}
         >
-          <Sparkles className="w-4 h-4" />
-        </button>
-
-        {/* Add Habit Button */}
-        <button
-          onClick={onOpenCreateHabit}
-          className="p-2 rounded-full bg-[#FFD700] text-black font-semibold hover:bg-[#ffe033] transition-all active:scale-95 shadow-md shadow-[#FFD700]/20 flex items-center justify-center"
-          title="Создать новую привычку"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
+          {theme === 'dark' ? (
+            <Moon className="w-4 h-4 fill-amber-300 text-amber-300" />
+          ) : (
+            <Sun className="w-4 h-4 fill-amber-500 text-amber-500" />
+          )}
         </button>
       </div>
     </header>
