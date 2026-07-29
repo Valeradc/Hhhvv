@@ -1,28 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Habit, 
-  HabitLog, 
-  HabitStatus, 
-  TelegramUser, 
-  Tag, 
-  ThemeMode, 
-  Category, 
-  TimeOfDay 
-} from './types';
-
-import { INITIAL_HABITS, INITIAL_TAGS, generateInitialLogs } from './data/initialData';
+import { Habit, HabitLog, TelegramUser } from './types';
 import { formatDateKey } from './utils/dateUtils';
 import { initTelegramWebApp, triggerHaptic } from './utils/telegram';
 
 import { Header } from './components/Header';
-import { MonthViewCalendar } from './components/MonthViewCalendar';
-import { SearchAndVoiceBar } from './components/SearchAndVoiceBar';
+import { WeekDateStrip } from './components/WeekDateStrip';
+import { DateSelectorPill } from './components/DateSelectorPill';
+import { InsightBanner } from './components/InsightBanner';
+import { JourneyTaskList } from './components/JourneyTaskList';
+import { MonthPickerModal } from './components/MonthPickerModal';
 import { CreateHabitModal } from './components/CreateHabitModal';
 
-const LOCAL_STORAGE_HABITS_KEY = 'aura_habits_v6';
-const LOCAL_STORAGE_LOGS_KEY = 'aura_habit_logs_v6';
-const LOCAL_STORAGE_TAGS_KEY = 'aura_tags_v6';
-const LOCAL_STORAGE_THEME_KEY = 'aura_theme_v6';
+const LOCAL_STORAGE_HABITS_KEY = 'journey_care_tasks_v1';
+const LOCAL_STORAGE_LOGS_KEY = 'journey_care_logs_v1';
 
 export default function App() {
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
@@ -33,56 +23,11 @@ export default function App() {
     if (user) setTelegramUser(user);
   }, []);
 
-  // Theme mode state ('dark' | 'light')
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_THEME_KEY);
-      if (saved === 'light' || saved === 'dark') return saved;
-    } catch (e) {
-      console.error(e);
-    }
-    return 'dark';
-  });
+  // Selected date in real-time
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const selectedDateKey = formatDateKey(selectedDate);
 
-  const handleToggleTheme = () => {
-    const newTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(newTheme);
-    try {
-      localStorage.setItem(LOCAL_STORAGE_THEME_KEY, newTheme);
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  // State: Tags
-  const [tags, setTags] = useState<Tag[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_TAGS_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error(e);
-    }
-    return INITIAL_TAGS;
-  });
-
-  const handleAddCustomTag = (tagName: string) => {
-    const newTag: Tag = {
-      id: tagName.toLowerCase().replace(/\s+/g, '_'),
-      name: tagName,
-      icon: '🏷️'
-    };
-    setTags((prev) => [...prev, newTag]);
-  };
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_TAGS_KEY, JSON.stringify(tags));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [tags]);
-
-  // State: Habits & Plans
+  // Habits / Care Tasks
   const [habits, setHabits] = useState<Habit[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_HABITS_KEY);
@@ -90,10 +35,35 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return INITIAL_HABITS;
+    return [
+      {
+        id: 'care_1',
+        title: 'Morning medication',
+        category: 'health',
+        icon: '💊',
+        color: '#10b981',
+        timeOfDay: 'morning',
+        targetCount: 1,
+        unit: 'times',
+        createdDate: formatDateKey(new Date()),
+        notes: 'Planned at 8:00 AM'
+      },
+      {
+        id: 'care_2',
+        title: 'Breakfast',
+        category: 'personal',
+        icon: '🍳',
+        color: '#f59e0b',
+        timeOfDay: 'morning',
+        targetCount: 1,
+        unit: 'times',
+        createdDate: formatDateKey(new Date()),
+        notes: 'Planned at 8:15 AM'
+      }
+    ];
   });
 
-  // State: Logs map
+  // Habit logs
   const [logs, setLogs] = useState<Record<string, HabitLog>>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_LOGS_KEY);
@@ -101,7 +71,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return generateInitialLogs();
+    return {};
   });
 
   // Persist habits and logs
@@ -121,49 +91,22 @@ export default function App() {
     }
   }, [logs]);
 
-  // Selected date
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const selectedDateKey = formatDateKey(selectedDate);
-
-  // Filter tag & Search query
-  const [selectedTag, setSelectedTag] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
-  // Quick add plan
-  const handleQuickAddPlan = (title: string) => {
-    const newHabit: Habit = {
-      id: `plan_${Date.now()}`,
-      title,
-      category: selectedTag !== 'all' ? selectedTag : 'personal',
-      icon: '📌',
-      color: '#ff453a',
-      timeOfDay: 'anytime',
-      targetCount: 1,
-      unit: 'раз',
-      createdDate: selectedDateKey,
-      notes: '',
-      date: selectedDateKey
-    };
-
-    setHabits((prev) => [newHabit, ...prev]);
-    triggerHaptic('success');
-  };
-
-  // Toggle task completion
-  const handleUpdateStatus = (habitId: string, status: HabitStatus) => {
+  // Toggle status
+  const handleToggleStatus = (habitId: string) => {
     const logKey = `${habitId}_${selectedDateKey}`;
-    const habit = habits.find((h) => h.id === habitId);
-    const targetVal = habit?.targetCount || 1;
+    const currentLog = logs[logKey];
+    const isDone = currentLog?.status === 'done';
 
     const newLog: HabitLog = {
       habitId,
       date: selectedDateKey,
-      status,
-      currentValue: status === 'done' ? targetVal : 0,
+      status: isDone ? 'unmarked' : 'done',
+      currentValue: isDone ? 0 : 1,
       updatedAt: Date.now()
     };
 
@@ -173,7 +116,7 @@ export default function App() {
     }));
   };
 
-  // Save / edit habit
+  // Save habit
   const handleSaveHabit = (data: Partial<Habit>) => {
     if (data.id) {
       setHabits((prev) =>
@@ -181,64 +124,73 @@ export default function App() {
       );
     } else {
       const newHabit: Habit = {
-        id: `habit_${Date.now()}`,
-        title: data.title || 'Новая задача',
-        category: (data.category as Category) || selectedTag || 'personal',
-        icon: data.icon || '📍',
-        color: data.color || '#ff453a',
-        timeOfDay: (data.timeOfDay as TimeOfDay) || 'morning',
-        targetCount: data.targetCount || 1,
-        unit: data.unit || 'раз',
+        id: `care_${Date.now()}`,
+        title: data.title || 'New Care Task',
+        category: data.category || 'personal',
+        icon: data.icon || '💊',
+        color: data.color || '#10b981',
+        timeOfDay: data.timeOfDay || 'morning',
+        targetCount: 1,
+        unit: 'times',
         createdDate: selectedDateKey,
         notes: data.notes || '',
         date: selectedDateKey
       };
-      setHabits((prev) => [newHabit, ...prev]);
+      setHabits((prev) => [...prev, newHabit]);
     }
   };
 
   // Delete habit
   const handleDeleteHabit = (id: string) => {
-    if (confirm('Удалить эту задачу?')) {
-      triggerHaptic('warning');
-      setHabits((prev) => prev.filter((h) => h.id !== id));
-    }
+    triggerHaptic('warning');
+    setHabits((prev) => prev.filter((h) => h.id !== id));
   };
 
   return (
-    <div
-      className={`min-h-screen flex flex-col max-w-md mx-auto relative shadow-2xl font-sans selection:bg-white/20 transition-colors duration-200 ${
-        theme === 'dark' ? 'bg-[#121214] text-white' : 'light-theme bg-[#f4f4f6] text-slate-900'
-      }`}
-    >
-      {/* 1. Top Section: Telegram Profile (Centered) & Theme Switcher (Right) */}
+    <div className="min-h-screen bg-[#F8F8FA] text-neutral-900 flex flex-col max-w-md mx-auto relative shadow-2xl font-sans selection:bg-neutral-200">
+      {/* Top Header */}
       <Header
-        user={telegramUser}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
+        onOpenCreate={() => {
+          setEditingHabit(null);
+          setIsCreateModalOpen(true);
+        }}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 px-3 space-y-3 pt-1">
-        
-        {/* 2. Calendar Section (Month, Year, Prev/Next, Interactive Weekdays, Month Grid, Tags Bar) */}
-        <MonthViewCalendar
+      <main className="flex-1 space-y-1">
+        {/* Horizontal Date Strip (Tue 15, Wed 16, Thu 17, Fri 18...) */}
+        <WeekDateStrip
           selectedDate={selectedDate}
           onSelectDate={(d) => setSelectedDate(d)}
-          habits={habits}
           logs={logs}
-          tags={tags}
-          selectedTag={selectedTag}
-          onSelectTag={setSelectedTag}
-          theme={theme}
         />
 
-        {/* 3. Bottom Tools Section: Full-width Search Bar with Live Voice Input */}
-        <SearchAndVoiceBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onAddPlan={handleQuickAddPlan}
-          theme={theme}
+        {/* Date Selector Pill (e.g. June 18 ∨) */}
+        <DateSelectorPill
+          selectedDate={selectedDate}
+          onOpenMonthPicker={() => setIsMonthPickerOpen(true)}
+        />
+
+        {/* Insight Banner (Lumina Insight) */}
+        <InsightBanner
+          selectedDate={selectedDate}
+          logs={logs}
+        />
+
+        {/* Today's Journey / Care Tasks List */}
+        <JourneyTaskList
+          selectedDate={selectedDate}
+          habits={habits}
+          logs={logs}
+          onToggleStatus={handleToggleStatus}
+          onOpenCreate={() => {
+            setEditingHabit(null);
+            setIsCreateModalOpen(true);
+          }}
+          onEditHabit={(h) => {
+            setEditingHabit(h);
+            setIsCreateModalOpen(true);
+          }}
+          onDeleteHabit={handleDeleteHabit}
         />
       </main>
 
@@ -247,7 +199,16 @@ export default function App() {
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSave={handleSaveHabit}
+        onDelete={handleDeleteHabit}
         editingHabit={editingHabit}
+      />
+
+      <MonthPickerModal
+        isOpen={isMonthPickerOpen}
+        onClose={() => setIsMonthPickerOpen(false)}
+        selectedDate={selectedDate}
+        onSelectDate={(d) => setSelectedDate(d)}
+        logs={logs}
       />
     </div>
   );

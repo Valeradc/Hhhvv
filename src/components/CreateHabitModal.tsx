@@ -1,55 +1,43 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Check, Flame } from 'lucide-react';
-import { Habit, Category, TimeOfDay } from '../types';
-import { CATEGORY_LABELS } from '../data/initialData';
+import { X, Sparkles, Trash2 } from 'lucide-react';
+import { Habit, TimeOfDay } from '../types';
 import { triggerHaptic } from '../utils/telegram';
 
 interface CreateHabitModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (habitData: Partial<Habit>) => void;
+  onDelete?: (id: string) => void;
   editingHabit?: Habit | null;
 }
 
-const EMOJI_OPTIONS = ['🏋️‍♂️', '💧', '📚', '🧘‍♀️', '👟', '🍏', '😴', '🧠', '💻', '🎨', '💊', '✍️', '⚡', '☕', '🌅'];
-const COLOR_OPTIONS = ['#FFD700', '#F59E0B', '#10B981', '#06B6D4', '#8B5CF6', '#EC4899', '#EF4444', '#3B82F6'];
+const CARE_ICONS = ['💊', '🍳', '🏃', '🧘', '💧', '📚', '☕', '🛌', '🍏', '📌'];
 
 export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
   isOpen,
   onClose,
   onSave,
-  editingHabit,
+  onDelete,
+  editingHabit
 }) => {
   if (!isOpen) return null;
 
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<Category>('health');
-  const [icon, setIcon] = useState('🏋️‍♂️');
-  const [color, setColor] = useState('#FFD700');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('morning');
-  const [targetCount, setTargetCount] = useState(1);
-  const [unit, setUnit] = useState('раз');
-  const [notes, setNotes] = useState('');
+  const [icon, setIcon] = useState('💊');
+  const [notes, setNotes] = useState('Planned at 8:00 AM');
 
   useEffect(() => {
     if (editingHabit) {
       setTitle(editingHabit.title);
-      setCategory(editingHabit.category);
-      setIcon(editingHabit.icon);
-      setColor(editingHabit.color);
-      setTimeOfDay(editingHabit.timeOfDay);
-      setTargetCount(editingHabit.targetCount);
-      setUnit(editingHabit.unit);
+      setTimeOfDay(editingHabit.timeOfDay || 'morning');
+      setIcon(editingHabit.icon || '💊');
       setNotes(editingHabit.notes || '');
     } else {
       setTitle('');
-      setCategory('sport');
-      setIcon('🏋️‍♂️');
-      setColor('#FFD700');
       setTimeOfDay('morning');
-      setTargetCount(1);
-      setUnit('раз');
-      setNotes('');
+      setIcon('💊');
+      setNotes('Planned at 8:00 AM');
     }
   }, [editingHabit, isOpen]);
 
@@ -61,158 +49,72 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
     onSave({
       id: editingHabit?.id,
       title: title.trim(),
-      category,
-      icon,
-      color,
       timeOfDay,
-      targetCount: Math.max(1, Number(targetCount)),
-      unit: unit.trim() || 'раз',
+      icon,
       notes: notes.trim(),
+      category: 'personal',
+      color: '#10b981',
+      targetCount: 1,
+      unit: 'times'
     });
 
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4 animate-fade-in">
-      <div className="w-full max-w-lg bg-[#16161c] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl overflow-y-auto max-h-[92vh] no-scrollbar">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-white/10">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4 animate-fade-in select-none">
+      <div className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
           <div className="flex items-center gap-2">
-            <div 
-              className="w-9 h-9 rounded-2xl flex items-center justify-center text-xl shadow-inner border border-white/10"
-              style={{ backgroundColor: `${color}20`, color: color }}
-            >
-              {icon}
-            </div>
-            <div>
-              <h3 className="font-bold text-base text-white">
-                {editingHabit ? 'Редактировать привычку' : 'Новая привычка'}
-              </h3>
-              <p className="text-xs text-slate-400">Настройте параметры регулярного выполнения</p>
-            </div>
+            <span className="text-2xl">{icon}</span>
+            <h3 className="font-bold text-base text-neutral-900">
+              {editingHabit ? 'Edit Care Task' : 'New Care Task'}
+            </h3>
           </div>
-
           <button
             onClick={onClose}
-            className="p-2 rounded-full bg-white/5 border border-white/10 text-slate-400 hover:text-white"
+            className="p-1.5 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Название привычки *
+            <label className="block text-xs font-semibold text-neutral-600 mb-1">
+              Task Title *
             </label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="например: Пить 2л воды, Читать 20 стр..."
-              className="w-full px-4 py-3 rounded-2xl bg-[#1e1e28] border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-[#FFD700] text-sm font-medium transition-colors"
+              placeholder="e.g. Morning medication, Breakfast..."
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-neutral-900 placeholder-neutral-400 text-sm font-medium focus:outline-none focus:border-neutral-900 focus:bg-white"
             />
-          </div>
-
-          {/* Emoji & Color Selectors Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Emojis */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Иконка
-              </label>
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                {EMOJI_OPTIONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => setIcon(emoji)}
-                    className={`p-2 rounded-xl text-xl transition-transform shrink-0 ${
-                      icon === emoji 
-                        ? 'bg-[#FFD700]/20 border border-[#FFD700] scale-110 shadow-md' 
-                        : 'bg-[#1e1e28] border border-white/5 hover:bg-white/10'
-                    }`}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Colors */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Цветовая метка
-              </label>
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                {COLOR_OPTIONS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setColor(c)}
-                    className={`w-7 h-7 rounded-full transition-transform shrink-0 flex items-center justify-center ${
-                      color === c ? 'scale-125 ring-2 ring-white shadow-md' : 'opacity-70 hover:opacity-100'
-                    }`}
-                    style={{ backgroundColor: c }}
-                  >
-                    {color === c && <Check className="w-3.5 h-3.5 text-black stroke-[3]" />}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Category */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Категория
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(Object.keys(CATEGORY_LABELS) as Category[]).map((cat) => {
-                const isSelected = category === cat;
-                const meta = CATEGORY_LABELS[cat];
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`px-3 py-2 rounded-2xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all ${
-                      isSelected
-                        ? 'bg-[#FFD700]/15 border-[#FFD700] text-[#FFD700] font-bold shadow-md'
-                        : 'bg-[#1e1e28] border-white/5 text-slate-400 hover:border-white/10'
-                    }`}
-                  >
-                    <span>{meta.icon}</span>
-                    <span>{meta.label}</span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {/* Time of Day */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Время выполнения
+            <label className="block text-xs font-semibold text-neutral-600 mb-1">
+              Time of Day
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               {[
-                { id: 'morning', label: 'Утро' },
-                { id: 'afternoon', label: 'День' },
-                { id: 'evening', label: 'Вечер' },
-                { id: 'anytime', label: 'Любое время' }
+                { id: 'morning', label: 'Morning' },
+                { id: 'afternoon', label: 'Afternoon' },
+                { id: 'evening', label: 'Evening' }
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTimeOfDay(t.id as TimeOfDay)}
-                  className={`py-2 rounded-2xl text-xs font-medium border transition-all ${
+                  className={`py-2 rounded-xl text-xs font-semibold border transition-all ${
                     timeOfDay === t.id
-                      ? 'bg-white/15 border-white text-white font-bold'
-                      : 'bg-[#1e1e28] border-white/5 text-slate-400'
+                      ? 'bg-neutral-900 border-neutral-900 text-white shadow-xs'
+                      : 'bg-neutral-50 border-neutral-200 text-neutral-600 hover:bg-neutral-100'
                   }`}
                 >
                   {t.label}
@@ -221,56 +123,69 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
             </div>
           </div>
 
-          {/* Goal & Unit */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Цель в день
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={targetCount}
-                onChange={(e) => setTargetCount(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-2xl bg-[#1e1e28] border border-white/10 text-white font-mono text-sm focus:outline-none focus:border-[#FFD700]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Единица измерения
-              </label>
-              <input
-                type="text"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="раз, мин, мл, стр..."
-                className="w-full px-4 py-2.5 rounded-2xl bg-[#1e1e28] border border-white/10 text-white text-sm focus:outline-none focus:border-[#FFD700]"
-              />
-            </div>
-          </div>
-
-          {/* Optional Notes */}
+          {/* Time Note / Subtext */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Заметка / Мотивация
+            <label className="block text-xs font-semibold text-neutral-600 mb-1">
+              Planned Time Note
             </label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Короткий комментарий для себя..."
-              className="w-full px-4 py-2.5 rounded-2xl bg-[#1e1e28] border border-white/10 text-white text-xs placeholder-slate-500 focus:outline-none focus:border-[#FFD700]"
+              placeholder="e.g. Planned at 8:00 AM"
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-neutral-900 text-xs focus:outline-none focus:border-neutral-900 focus:bg-white"
             />
           </div>
 
-          {/* Submit Button */}
-          <button
-            type="submit"
-            className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FFD700] via-[#FFA500] to-[#FF8C00] text-black font-bold text-sm shadow-xl shadow-[#FFD700]/20 flex items-center justify-center gap-2 hover:brightness-110 active:scale-98 transition-all mt-4"
-          >
-            <Sparkles className="w-4 h-4 fill-black" />
-            <span>{editingHabit ? 'Сохранить изменения' : 'Создать привычку'}</span>
-          </button>
+          {/* Icon Selector */}
+          <div>
+            <label className="block text-xs font-semibold text-neutral-600 mb-1">
+              Icon
+            </label>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+              {CARE_ICONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => setIcon(emoji)}
+                  className={`p-2 rounded-xl text-lg transition-transform shrink-0 ${
+                    icon === emoji
+                      ? 'bg-neutral-900 text-white scale-110 shadow-xs'
+                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                  }`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Submit & Delete */}
+          <div className="pt-2 flex items-center gap-2">
+            {editingHabit && onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm('Delete this care task?')) {
+                    onDelete(editingHabit.id);
+                    onClose();
+                  }
+                }}
+                className="p-3 rounded-2xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                title="Delete task"
+              >
+                <Trash2 className="w-5 h-5" />
+              </button>
+            )}
+
+            <button
+              type="submit"
+              className="flex-1 py-3 px-4 rounded-2xl bg-neutral-900 text-white font-semibold text-sm shadow-md hover:bg-black active:scale-98 transition-all flex items-center justify-center gap-2"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>{editingHabit ? 'Save Changes' : 'Create Task'}</span>
+            </button>
+          </div>
         </form>
       </div>
     </div>

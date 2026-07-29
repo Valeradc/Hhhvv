@@ -16,12 +16,12 @@ interface MonthViewCalendarProps {
   theme: ThemeMode;
 }
 
-const MONTH_NAMES_EN = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+const MONTH_NAMES_RU = [
+  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
 ];
 
-const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const WEEKDAYS = ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'];
 
 export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
   selectedDate,
@@ -65,9 +65,10 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
     );
   };
 
-  // Calculate calendar grid cells
+  // Calculate calendar grid cells (Monday-first: 0 = ПН, 1 = ВТ ... 6 = ВС)
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstDayIndex = new Date(year, month, 1).getDay(); // 0 = Sun
+  const rawFirstDay = new Date(year, month, 1).getDay(); // 0 = Sun
+  const firstDayIndex = (rawFirstDay + 6) % 7; // 0 = Mon, 6 = Sun
   const prevMonthDays = new Date(year, month, 0).getDate();
 
   const today = new Date();
@@ -92,7 +93,7 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
       isCurrentMonth: false,
       dayNumber: dayNum,
       dateKey: formatDateKey(d),
-      dayOfWeek: d.getDay(),
+      dayOfWeek: (d.getDay() + 6) % 7,
       isPast: d < today
     });
   }
@@ -106,7 +107,7 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
       isCurrentMonth: true,
       dayNumber: dNum,
       dateKey: formatDateKey(d),
-      dayOfWeek: d.getDay(),
+      dayOfWeek: (d.getDay() + 6) % 7,
       isPast: d < today
     });
   }
@@ -121,7 +122,7 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
       isCurrentMonth: false,
       dayNumber: i,
       dateKey: formatDateKey(d),
-      dayOfWeek: d.getDay(),
+      dayOfWeek: (d.getDay() + 6) % 7,
       isPast: d < today
     });
   }
@@ -165,7 +166,7 @@ export const MonthViewCalendar: React.FC<MonthViewCalendarProps> = ({
 
         <div className="flex flex-col items-center justify-center">
           <h2 className="text-3xl font-black tracking-tight font-sans">
-            {MONTH_NAMES_EN[month]}
+            {MONTH_NAMES_RU[month]}
           </h2>
           <span className="text-[11px] font-bold tracking-widest uppercase text-neutral-500 -mt-1">
             {year}
