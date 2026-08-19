@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Habit, HabitLog, TelegramUser } from './types';
 import { formatDateKey } from './utils/dateUtils';
 import { initTelegramWebApp, triggerHaptic } from './utils/telegram';
@@ -10,17 +10,41 @@ import { InsightBanner } from './components/InsightBanner';
 import { JourneyTaskList } from './components/JourneyTaskList';
 import { MonthPickerModal } from './components/MonthPickerModal';
 import { CreateHabitModal } from './components/CreateHabitModal';
+import { TelegramSyncModal } from './components/TelegramSyncModal';
 
 const LOCAL_STORAGE_HABITS_KEY = 'journey_care_tasks_v1';
 const LOCAL_STORAGE_LOGS_KEY = 'journey_care_logs_v1';
+const LOCAL_STORAGE_CHAT_ID_KEY = 'journey_chat_id_v1';
+const LOCAL_STORAGE_REMINDERS_KEY = 'journey_reminders_enabled_v1';
 
 export default function App() {
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
+  const [customChatId, setCustomChatId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LOCAL_STORAGE_CHAT_ID_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [remindersEnabled, setRemindersEnabled] = useState<boolean>(() => {
+    try {
+      const val = localStorage.getItem(LOCAL_STORAGE_REMINDERS_KEY);
+      return val !== null ? JSON.parse(val) : true;
+    } catch {
+      return true;
+    }
+  });
 
   // Initialize Telegram WebApp
   useEffect(() => {
     const user = initTelegramWebApp();
-    if (user) setTelegramUser(user);
+    if (user) {
+      setTelegramUser(user);
+      if (user.id && !customChatId) {
+        setCustomChatId(String(user.id));
+      }
+    }
   }, []);
 
   // Selected date in real-time
@@ -74,26 +98,65 @@ export default function App() {
     return {};
   });
 
-  // Persist habits and logs
+  // Sync to backend server
+  const syncToBackend = useCallback((currentHabits: Habit[], currentLogs: Record<string, HabitLog>) => {
+    const effectiveChatId = customChatId || (telegramUser?.id ? String(telegramUser.id) : '');
+    fetch('/api/sync-tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: effectiveChatId || 'guest',
+        chatId: effectiveChatId,
+        username: telegramUser?.username,
+        firstName: telegramUser?.first_name,
+        habits: currentHabits,
+        logs: currentLogs,
+        remindersEnabled
+      })
+    }).catch((err) => console.log('Sync to backend status:', err.message));
+  }, [customChatId, telegramUser, remindersEnabled]);
+
+  // Persist habits and sync
   useEffect(() => {
     try {
       localStorage.setItem(LOCAL_STORAGE_HABITS_KEY, JSON.stringify(habits));
+      syncToBackend(habits, logs);
     } catch (e) {
       console.error(e);
     }
-  }, [habits]);
+  }, [habits, syncToBackend]);
 
+  // Persist logs and sync
   useEffect(() => {
     try {
       localStorage.setItem(LOCAL_STORAGE_LOGS_KEY, JSON.stringify(logs));
+      syncToBackend(habits, logs);
     } catch (e) {
       console.error(e);
     }
-  }, [logs]);
+  }, [logs, syncToBackend]);
+
+  // Persist settings
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_CHAT_ID_KEY, customChatId);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [customChatId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_REMINDERS_KEY, JSON.stringify(remindersEnabled));
+    } catch (e) {
+      console.error(e);
+    }
+  }, [remindersEnabled]);
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
   // Toggle status
@@ -154,6 +217,8 @@ export default function App() {
           setEditingHabit(null);
           setIsCreateModalOpen(true);
         }}
+        onOpenSync={() => setIsSyncModalOpen(true)}
+        remindersEnabled={remindersEnabled}
       />
 
       <main className="flex-1 space-y-1">
@@ -209,6 +274,18 @@ export default function App() {
         selectedDate={selectedDate}
         onSelectDate={(d) => setSelectedDate(d)}
         logs={logs}
+      />
+
+      <TelegramSyncModal
+        isOpen={isSyncModalOpen}
+        onClose={() => setIsSyncModalOpen(false)}
+        telegramUser={telegramUser}
+        habits={habits}
+        logs={logs}
+        customChatId={customChatId}
+        onSaveCustomChatId={setCustomChatId}
+        remindersEnabled={remindersEnabled}
+        onToggleReminders={setRemindersEnabled}
       />
     </div>
   );
