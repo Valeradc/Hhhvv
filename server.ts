@@ -762,6 +762,70 @@ async function startServer() {
               }
             }
 
+            // Handle web_app_data if sent via tg.sendData
+            if (update.message && (update.message as any).web_app_data) {
+              const wad = (update.message as any).web_app_data.data;
+              const chatId = update.message.chat.id;
+              try {
+                const payload = JSON.parse(wad);
+                const action = payload.action;
+                const userEntry = userStore[String(chatId)];
+                if (userEntry) {
+                  const todayKey = getTodayKey();
+                  if (action === 'add') {
+                    const newId = `task_${Date.now()}`;
+                    const dueTime = payload.due_time || '15:00';
+                    userEntry.habits.push({
+                      id: newId,
+                      title: payload.text || 'Новая задача',
+                      category: 'personal',
+                      icon: '📌',
+                      color: '#3b82f6',
+                      timeOfDay: 'afternoon',
+                      targetCount: 1,
+                      unit: 'times',
+                      createdDate: todayKey,
+                      dueTime: dueTime,
+                      notes: `В ${dueTime}`
+                    });
+                    persistStore();
+                    await sendTelegramMessage(
+                      DEFAULT_BOT_TOKEN,
+                      chatId,
+                      `✅ Задача *«${payload.text}»* добавлена на \`${dueTime}\`!`
+                    );
+                  } else if (action === 'done') {
+                    const taskId = payload.task_id || payload.id;
+                    const logKey = `${taskId}_${todayKey}`;
+                    userEntry.logs[logKey] = {
+                      habitId: taskId,
+                      date: todayKey,
+                      status: 'done',
+                      currentValue: 1,
+                      updatedAt: Date.now()
+                    };
+                    persistStore();
+                    await sendTelegramMessage(
+                      DEFAULT_BOT_TOKEN,
+                      chatId,
+                      `✅ Задача отмечена выполненной!`
+                    );
+                  } else if (action === 'delete') {
+                    const taskId = payload.task_id || payload.id;
+                    userEntry.habits = userEntry.habits.filter((h: any) => h.id !== taskId);
+                    persistStore();
+                    await sendTelegramMessage(
+                      DEFAULT_BOT_TOKEN,
+                      chatId,
+                      `🗑 Задача удалена.`
+                    );
+                  }
+                }
+              } catch (e: any) {
+                console.error('Failed to parse web_app_data:', e);
+              }
+            }
+
             // Handle text messages and commands
             if (update.message && update.message.text) {
               const msg = update.message;
