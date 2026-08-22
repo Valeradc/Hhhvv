@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Trash2 } from 'lucide-react';
+import { X, Sparkles, Trash2, Clock } from 'lucide-react';
 import { Habit, TimeOfDay } from '../types';
 import { triggerHaptic } from '../utils/telegram';
 
@@ -11,7 +11,7 @@ interface CreateHabitModalProps {
   editingHabit?: Habit | null;
 }
 
-const CARE_ICONS = ['💊', '🍳', '🏃', '🧘', '💧', '📚', '☕', '🛌', '🍏', '📌'];
+const CARE_ICONS = ['🔧', '💊', '🍳', '🏃', '💧', '📚', '☕', '🛒', '🚗', '📌', '📦', '🎯'];
 
 export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
   isOpen,
@@ -23,23 +23,39 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
   if (!isOpen) return null;
 
   const [title, setTitle] = useState('');
-  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('morning');
-  const [icon, setIcon] = useState('💊');
-  const [notes, setNotes] = useState('Planned at 8:00 AM');
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('afternoon');
+  const [exactTime, setExactTime] = useState('15:00');
+  const [icon, setIcon] = useState('🔧');
+  const [notes, setNotes] = useState('');
 
   useEffect(() => {
     if (editingHabit) {
       setTitle(editingHabit.title);
-      setTimeOfDay(editingHabit.timeOfDay || 'morning');
-      setIcon(editingHabit.icon || '💊');
+      setTimeOfDay(editingHabit.timeOfDay || 'afternoon');
+      setIcon(editingHabit.icon || '🔧');
       setNotes(editingHabit.notes || '');
+
+      // Extract time from notes or dueTime
+      const extractedTime = (editingHabit as any).dueTime || editingHabit.notes?.match(/(\d{1,2}:\d{2})/)?.[1] || '15:00';
+      setExactTime(extractedTime.length === 4 ? `0${extractedTime}` : extractedTime);
     } else {
       setTitle('');
-      setTimeOfDay('morning');
-      setIcon('💊');
-      setNotes('Planned at 8:00 AM');
+      setTimeOfDay('afternoon');
+      setIcon('🔧');
+      setNotes('');
+      // Default to next nearest hour
+      const d = new Date();
+      d.setHours(d.getHours() + 1);
+      const hoursStr = String(d.getHours()).padStart(2, '0');
+      setExactTime(`${hoursStr}:00`);
     }
   }, [editingHabit, isOpen]);
+
+  const handleTimePreset = (timeStr: string, tod: TimeOfDay) => {
+    setExactTime(timeStr);
+    setTimeOfDay(tod);
+    triggerHaptic('light');
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,11 +67,12 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
       title: title.trim(),
       timeOfDay,
       icon,
-      notes: notes.trim(),
+      notes: notes.trim() ? `${notes.trim()} (в ${exactTime})` : `В ${exactTime}`,
       category: 'personal',
-      color: '#10b981',
+      color: '#3b82f6',
       targetCount: 1,
-      unit: 'times'
+      unit: 'times',
+      ...({ dueTime: exactTime, time: exactTime } as any)
     });
 
     onClose();
@@ -63,54 +80,100 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4 animate-fade-in select-none">
-      <div className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100">
+      <div className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
           <div className="flex items-center gap-2">
             <span className="text-2xl">{icon}</span>
             <h3 className="font-bold text-base text-neutral-900">
-              {editingHabit ? 'Edit Care Task' : 'New Care Task'}
+              {editingHabit ? 'Редактировать задачу' : 'Новая задача'}
             </h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
+            className="p-1.5 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           {/* Title */}
           <div>
-            <label className="block text-xs font-semibold text-neutral-600 mb-1">
-              Task Title *
+            <label className="block text-xs font-bold text-neutral-700 mb-1">
+              Название задачи *
             </label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Morning medication, Breakfast..."
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-neutral-900 placeholder-neutral-400 text-sm font-medium focus:outline-none focus:border-neutral-900 focus:bg-white"
+              placeholder="Например: Купить резец в 15:00"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-neutral-900 placeholder-neutral-400 text-sm font-medium focus:outline-none focus:border-neutral-900 focus:bg-white transition-all"
             />
+          </div>
+
+          {/* Exact Time of Notification */}
+          <div className="bg-blue-50/60 p-3 rounded-2xl border border-blue-100 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-blue-600" />
+                <span>Время напоминания</span>
+              </label>
+              <input
+                type="time"
+                value={exactTime}
+                onChange={(e) => setExactTime(e.target.value)}
+                className="px-2.5 py-1 bg-white rounded-lg border border-blue-200 font-mono text-xs font-bold text-blue-900 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            {/* Quick time pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {[
+                { time: '08:00', tod: 'morning' as TimeOfDay },
+                { time: '12:00', tod: 'afternoon' as TimeOfDay },
+                { time: '15:00', tod: 'afternoon' as TimeOfDay },
+                { time: '18:00', tod: 'evening' as TimeOfDay },
+                { time: '20:00', tod: 'evening' as TimeOfDay }
+              ].map((p) => (
+                <button
+                  key={p.time}
+                  type="button"
+                  onClick={() => handleTimePreset(p.time, p.tod)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all shrink-0 ${
+                    exactTime === p.time
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-blue-900 border-blue-200 hover:bg-blue-100'
+                  }`}
+                >
+                  {p.time}
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-blue-700/80">
+              🔔 Бот отправит уведомление в Telegram чат ровно в это время.
+            </p>
           </div>
 
           {/* Time of Day */}
           <div>
-            <label className="block text-xs font-semibold text-neutral-600 mb-1">
-              Time of Day
+            <label className="block text-xs font-bold text-neutral-700 mb-1">
+              Период дня
             </label>
             <div className="grid grid-cols-3 gap-1.5">
               {[
-                { id: 'morning', label: 'Morning' },
-                { id: 'afternoon', label: 'Afternoon' },
-                { id: 'evening', label: 'Evening' }
+                { id: 'morning', label: '🌅 Утро' },
+                { id: 'afternoon', label: '☀️ День' },
+                { id: 'evening', label: '🌙 Вечер' }
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTimeOfDay(t.id as TimeOfDay)}
+                  onClick={() => {
+                    setTimeOfDay(t.id as TimeOfDay);
+                    triggerHaptic('light');
+                  }}
                   className={`py-2 rounded-xl text-xs font-semibold border transition-all ${
                     timeOfDay === t.id
                       ? 'bg-neutral-900 border-neutral-900 text-white shadow-xs'
@@ -123,31 +186,20 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
             </div>
           </div>
 
-          {/* Time Note / Subtext */}
-          <div>
-            <label className="block text-xs font-semibold text-neutral-600 mb-1">
-              Planned Time Note
-            </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Planned at 8:00 AM"
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-neutral-900 text-xs focus:outline-none focus:border-neutral-900 focus:bg-white"
-            />
-          </div>
-
           {/* Icon Selector */}
           <div>
-            <label className="block text-xs font-semibold text-neutral-600 mb-1">
-              Icon
+            <label className="block text-xs font-bold text-neutral-700 mb-1">
+              Иконка задачи
             </label>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
               {CARE_ICONS.map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
-                  onClick={() => setIcon(emoji)}
+                  onClick={() => {
+                    setIcon(emoji);
+                    triggerHaptic('light');
+                  }}
                   className={`p-2 rounded-xl text-lg transition-transform shrink-0 ${
                     icon === emoji
                       ? 'bg-neutral-900 text-white scale-110 shadow-xs'
@@ -166,13 +218,13 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (confirm('Delete this care task?')) {
+                  if (confirm('Удалить эту задачу?')) {
                     onDelete(editingHabit.id);
                     onClose();
                   }
                 }}
-                className="p-3 rounded-2xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                title="Delete task"
+                className="p-3 rounded-2xl bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors"
+                title="Удалить"
               >
                 <Trash2 className="w-5 h-5" />
               </button>
@@ -180,10 +232,10 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
 
             <button
               type="submit"
-              className="flex-1 py-3 px-4 rounded-2xl bg-neutral-900 text-white font-semibold text-sm shadow-md hover:bg-black active:scale-98 transition-all flex items-center justify-center gap-2"
+              className="flex-1 py-3 px-4 rounded-2xl bg-neutral-900 text-white font-bold text-xs shadow-md hover:bg-black active:scale-98 transition-all flex items-center justify-center gap-2"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>{editingHabit ? 'Save Changes' : 'Create Task'}</span>
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              <span>{editingHabit ? 'Сохранить изменения' : 'Создать задачу'}</span>
             </button>
           </div>
         </form>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, Check, Pill, Plus } from 'lucide-react';
+import { ChevronRight, Check, Pill, Plus, Clock } from 'lucide-react';
 import { Habit, HabitLog, TimeOfDay } from '../types';
 import { formatDateKey, isSameDay } from '../utils/dateUtils';
 import { triggerHaptic } from '../utils/telegram';
@@ -15,10 +15,10 @@ interface JourneyTaskListProps {
 }
 
 const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = {
-  morning: 'Morning',
-  afternoon: 'Afternoon',
-  evening: 'Evening',
-  anytime: 'Anytime'
+  morning: '🌅 Утро',
+  afternoon: '☀️ День',
+  evening: '🌙 Вечер',
+  anytime: '📌 В любое время'
 };
 
 const TIME_OF_DAY_ORDER: TimeOfDay[] = ['morning', 'afternoon', 'evening', 'anytime'];
@@ -29,18 +29,16 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
   logs,
   onToggleStatus,
   onOpenCreate,
-  onEditHabit,
-  onDeleteHabit
+  onEditHabit
 }) => {
   const selectedDateKey = formatDateKey(selectedDate);
   const isTodaySelected = isSameDay(selectedDate, new Date());
 
-  const sectionTitle = isTodaySelected ? "Today’s journey" : "Journey";
+  const sectionTitle = isTodaySelected ? "План задач на сегодня" : "Задачи на день";
 
   // Filter active habits for the selected date
   const habitsForDate = habits.filter((h) => {
     if (h.archived) return false;
-    // If habit has a specific date key, match it; otherwise show all active
     if (h.date) return h.date === selectedDateKey;
     return true;
   });
@@ -52,6 +50,16 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
         <h2 className="text-xl font-bold tracking-tight text-neutral-900">
           {sectionTitle}
         </h2>
+        <button
+          onClick={() => {
+            triggerHaptic('light');
+            onOpenCreate();
+          }}
+          className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Добавить</span>
+        </button>
       </div>
 
       {habitsForDate.length === 0 ? (
@@ -61,9 +69,9 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
             <Pill className="w-6 h-6 stroke-[1.5]" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-neutral-800">No tasks for this day</h3>
+            <h3 className="text-sm font-bold text-neutral-800">Нет задач на этот день</h3>
             <p className="text-xs text-neutral-500 mt-1">
-              Tap + to add your daily medication, habits, or care plan.
+              Нажмите «+», чтобы добавить напоминание или задачу.
             </p>
           </div>
           <button
@@ -74,7 +82,7 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
             className="px-4 py-2 bg-neutral-900 text-white rounded-2xl text-xs font-semibold shadow-xs hover:bg-black transition-all inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Care Task</span>
+            <span>Добавить задачу</span>
           </button>
         </div>
       ) : (
@@ -88,36 +96,40 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
           return (
             <div key={timeCategory} className="space-y-2">
               {/* Category Time Header */}
-              <h3 className="text-xs font-semibold text-neutral-400 tracking-wide uppercase px-1">
+              <h3 className="text-xs font-bold text-neutral-500 tracking-wide uppercase px-1">
                 {TIME_OF_DAY_LABELS[timeCategory]}
               </h3>
 
-              {/* Habit / Care Cards */}
+              {/* Task Cards */}
               <div className="space-y-2.5">
                 {categoryHabits.map((habit) => {
                   const logKey = `${habit.id}_${selectedDateKey}`;
                   const isCompleted = logs[logKey]?.status === 'done';
+                  const taskTime = (habit as any).dueTime || habit.notes?.match(/(\d{1,2}:\d{2})/)?.[1];
 
                   return (
                     <div
                       key={habit.id}
-                      className="w-full bg-white rounded-3xl p-4 border border-neutral-100 shadow-2xs flex items-center justify-between gap-3 group transition-all hover:border-neutral-200"
+                      className={`w-full bg-white rounded-3xl p-4 border border-neutral-100 shadow-2xs flex items-center justify-between gap-3 group transition-all hover:border-neutral-200 ${
+                        isCompleted ? 'bg-neutral-50/70 border-neutral-100' : ''
+                      }`}
                     >
-                      {/* Left: Completion Toggle Circle / Pill */}
+                      {/* Left: Completion Toggle Circle */}
                       <button
                         onClick={() => {
                           triggerHaptic(isCompleted ? 'light' : 'success');
                           onToggleStatus(habit.id);
                         }}
                         className="flex items-center gap-2.5 shrink-0"
+                        title={isCompleted ? 'Отметить невыполненной' : 'Отметить выполненной'}
                       >
                         {isCompleted ? (
-                          <div className="w-8 h-8 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-xs transition-transform active:scale-90">
+                          <div className="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-xs transition-transform active:scale-90">
                             <Check className="w-4 h-4 stroke-[3]" />
                           </div>
                         ) : (
-                          <div className="w-8 h-8 rounded-2xl bg-neutral-100 border border-neutral-200 hover:border-emerald-500 flex items-center justify-center text-neutral-400 transition-all active:scale-90">
-                            <span className="text-sm">{habit.icon || '💊'}</span>
+                          <div className="w-9 h-9 rounded-2xl bg-neutral-100 border border-neutral-200 hover:border-emerald-500 flex items-center justify-center text-neutral-600 transition-all active:scale-90">
+                            <span className="text-base">{habit.icon || '📌'}</span>
                           </div>
                         )}
                       </button>
@@ -125,10 +137,10 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
                       {/* Middle: Title & Time Subtext */}
                       <div
                         onClick={() => onEditHabit(habit)}
-                        className="flex-1 cursor-pointer"
+                        className="flex-1 cursor-pointer min-w-0"
                       >
                         <h4
-                          className={`text-sm font-bold leading-tight transition-colors ${
+                          className={`text-sm font-bold leading-tight truncate transition-colors ${
                             isCompleted
                               ? 'text-neutral-400 line-through'
                               : 'text-neutral-900'
@@ -136,9 +148,17 @@ export const JourneyTaskList: React.FC<JourneyTaskListProps> = ({
                         >
                           {habit.title}
                         </h4>
-                        <p className="text-xs text-neutral-400 mt-0.5 font-normal">
-                          {habit.notes ? habit.notes : 'Planned care item'}
-                        </p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          {taskTime && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-mono font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-md">
+                              <Clock className="w-3 h-3 text-blue-500" />
+                              {taskTime}
+                            </span>
+                          )}
+                          <p className="text-xs text-neutral-400 truncate">
+                            {habit.notes ? habit.notes : 'Запланировано'}
+                          </p>
+                        </div>
                       </div>
 
                       {/* Right: Chevron right */}

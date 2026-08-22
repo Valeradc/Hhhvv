@@ -4,6 +4,8 @@ import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 
+const DEFAULT_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8732883493:AAEMxGa6eTVg39XnBB4Mjum9nHV2d16Tw0I';
+
 interface UserSyncData {
   userId: string;
   chatId: string | number;
@@ -15,6 +17,7 @@ interface UserSyncData {
   remindersEnabled: boolean;
   lastReminderDate?: string;
   lastReminderTimeSlot?: string;
+  notifiedTasks?: Record<string, boolean>; // key: `${habitId}_${date}_${time}`
   updatedAt: number;
 }
 
@@ -611,54 +614,223 @@ async function startServer() {
     }
   });
 
-  // Periodic Reminder Service (Runs in background every 60s)
+  // Periodic Exact-Time & Time-Slot Task Reminder Service (Runs every 10s)
   setInterval(async () => {
     const now = new Date();
-    const currentHour = now.getHours();
+    const currentHours = String(now.getHours()).padStart(2, '0');
+    const currentMinutes = String(now.getMinutes()).padStart(2, '0');
+    const currentTimeStr = `${currentHours}:${currentMinutes}`;
     const todayKey = getTodayKey();
-
-    // Determine current time slot
-    let timeSlot = '';
-    if (currentHour === 8 || currentHour === 9) timeSlot = 'morning';
-    else if (currentHour === 13 || currentHour === 14) timeSlot = 'afternoon';
-    else if (currentHour === 20 || currentHour === 21) timeSlot = 'evening';
-
-    if (!timeSlot) return;
+    const currentHour = now.getHours();
 
     for (const [id, userData] of Object.entries(userStore)) {
-      const botToken = userData.botToken || process.env.TELEGRAM_BOT_TOKEN;
+      const botToken = userData.botToken || DEFAULT_BOT_TOKEN;
       if (!botToken || !userData.remindersEnabled || !userData.chatId) continue;
 
-      // Check if reminder was already sent today for this time slot
-      if (userData.lastReminderDate === todayKey && userData.lastReminderTimeSlot === timeSlot) {
-        continue;
+      if (!userData.notifiedTasks) {
+        userData.notifiedTasks = {};
       }
 
-      // Check if user has pending tasks
       const habits = userData.habits || [];
       const logs = userData.logs || {};
-      const pendingHabits = habits.filter((h: any) => {
-        if (h.archived) return false;
+      const appUrl = process.env.APP_URL || 'https://t.me';
+
+      for (const h of habits) {
+        if (h.archived) continue;
+        if (h.date && h.date !== todayKey) continue;
+
         const logKey = `${h.id}_${todayKey}`;
-        return logs[logKey]?.status !== 'done';
-      });
+        const isDone = logs[logKey]?.status === 'done';
+        if (isDone) continue;
 
-      if (pendingHabits.length > 0) {
-        try {
-          const appUrl = process.env.APP_URL || 'https://t.me';
-          const { text, replyMarkup } = formatCheckInReminderMessage(userData, appUrl);
-          
-          await sendTelegramMessage(botToken, userData.chatId, text, replyMarkup);
+        // Check exact task time e.g. "15:00" in h.dueTime, h.time, or extracted from h.notes
+        let taskTime = h.dueTime || h.time || '';
+        if (!taskTime && h.notes) {
+          const match = h.notes.match(/(\d{1,2}:\d{2})/);
+          if (match) taskTime = match[1].padStart(5, '0');
+        }
 
-          userData.lastReminderDate = todayKey;
-          userData.lastReminderTimeSlot = timeSlot;
-          persistStore();
-        } catch (e) {
-          console.error(`Failed to send auto-reminder to ${id}:`, e);
+        if (taskTime) {
+          const normalizedTaskTime = taskTime.length === 4 ? `0${taskTime}` : taskTime;
+          const notifyKey = `${h.id}_${todayKey}_${normalizedTaskTime}`;
+
+          if (!userData.notifiedTasks[notifyKey] && currentTimeStr >= normalizedTaskTime) {
+            // Send exact time reminder!
+            try {
+              const icon = h.icon || '⏰';
+              const reminderText = `⏰ *Напоминание о задаче!*\n\nПора: *${icon} ${h.title}*\n📅 Время: \`${normalizedTaskTime}\`\n\n_Вы всё успели сделать?_`;
+              const keyboard = {
+                inline_keyboard: [
+                  [{ text: `✅ Отметить: ${h.title}`, callback_data: `done_${h.id}_${todayKey}` }],
+                  [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
+                ]
+              };
+              await sendTelegramMessage(botToken, userData.chatId, reminderText, keyboard);
+              userData.notifiedTasks[notifyKey] = true;
+              persistStore();
+              console.log(`[Reminder] Sent exact-time notification for task "${h.title}" to ${userData.chatId}`);
+            } catch (e: any) {
+              console.error(`Failed to send exact task reminder to ${userData.chatId}:`, e.message);
+            }
+          }
         }
       }
     }
-  }, 60 * 1000);
+  }, 10 * 1000);
+
+  // Background Telegram Long Polling Service for automatic connection
+  async function startTelegramPolling() {
+    console.log('[Telegram Bot] Starting polling worker with default bot token...');
+    let offset = 0;
+
+    // Set Menu Button for default bot
+    try {
+      const appUrl = process.env.APP_URL || 'https://ais-dev-mfdjq5turz4uzv376idixs-47018656489.us-west1.run.app';
+      await fetch(`https://api.telegram.org/bot${DEFAULT_BOT_TOKEN}/deleteWebhook`);
+      await fetch(`https://api.telegram.org/bot${DEFAULT_BOT_TOKEN}/setChatMenuButton`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          menu_button: {
+            type: 'web_app',
+            text: '📋 Открыть трекер',
+            web_app: { url: appUrl }
+          }
+        })
+      });
+      console.log('[Telegram Bot] Menu button configured successfully.');
+    } catch (e: any) {
+      console.log('[Telegram Bot] Menu button setup note:', e.message);
+    }
+
+    while (true) {
+      try {
+        const resp = await fetch(
+          `https://api.telegram.org/bot${DEFAULT_BOT_TOKEN}/getUpdates?offset=${offset}&timeout=15`,
+          { signal: AbortSignal.timeout(20000) }
+        );
+        const data = await resp.json();
+
+        if (data.ok && Array.isArray(data.result)) {
+          const appUrl = process.env.APP_URL || 'https://ais-dev-mfdjq5turz4uzv376idixs-47018656489.us-west1.run.app';
+
+          for (const update of data.result) {
+            offset = update.update_id + 1;
+
+            // Handle callback query (e.g. click "Done")
+            if (update.callback_query) {
+              const cq = update.callback_query;
+              const callbackId = cq.id;
+              const callbackData = cq.data || '';
+              const chatId = cq.message?.chat?.id;
+
+              if (callbackData.startsWith('done_') && chatId) {
+                const parts = callbackData.split('_');
+                const habitId = parts.slice(1, -1).join('_') || parts[1];
+                const dateKey = parts[parts.length - 1] || getTodayKey();
+
+                const userEntry = userStore[String(chatId)];
+                if (userEntry) {
+                  const logKey = `${habitId}_${dateKey}`;
+                  userEntry.logs[logKey] = {
+                    habitId,
+                    date: dateKey,
+                    status: 'done',
+                    currentValue: 1,
+                    updatedAt: Date.now()
+                  };
+                  persistStore();
+                }
+
+                await answerTelegramCallback(DEFAULT_BOT_TOKEN, callbackId, '✅ Задача выполнена! Отлично!', false);
+
+                if (cq.message) {
+                  try {
+                    await editTelegramMessage(
+                      DEFAULT_BOT_TOKEN,
+                      chatId,
+                      cq.message.message_id,
+                      `${cq.message.text}\n\n✅ *Задача успешно отмечена выполненной!* ✨`,
+                      {
+                        inline_keyboard: [
+                          [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
+                        ]
+                      }
+                    );
+                  } catch {}
+                }
+              }
+            }
+
+            // Handle text messages and commands
+            if (update.message && update.message.text) {
+              const msg = update.message;
+              const chatId = msg.chat.id;
+              const text = msg.text.trim();
+              const firstName = msg.from?.first_name || 'друг';
+
+              // Register or update user
+              if (!userStore[String(chatId)]) {
+                userStore[String(chatId)] = {
+                  userId: String(chatId),
+                  chatId: chatId,
+                  botToken: DEFAULT_BOT_TOKEN,
+                  username: msg.from?.username,
+                  firstName: msg.from?.first_name,
+                  habits: [],
+                  logs: {},
+                  remindersEnabled: true,
+                  updatedAt: Date.now()
+                };
+                persistStore();
+              } else {
+                userStore[String(chatId)].botToken = DEFAULT_BOT_TOKEN;
+              }
+
+              const userData = userStore[String(chatId)];
+
+              if (text.startsWith('/start')) {
+                const welcomeText =
+                  `👋 Привет, *${firstName}*!\n\n` +
+                  `Я твой персональный трекер задач с напоминаниями.\n\n` +
+                  `Нажми кнопку ниже, чтобы открыть трекер, добавить задачи и настроить время напоминания!`;
+                
+                await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, welcomeText, {
+                  inline_keyboard: [
+                    [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
+                  ]
+                });
+              } else if (text.startsWith('/today') || text.startsWith('/tasks')) {
+                const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
+                await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, tasksText, replyMarkup);
+              } else if (text.startsWith('/remind') || text.toLowerCase().includes('напомни')) {
+                const { text: tasksText, replyMarkup } = formatCheckInReminderMessage(userData, appUrl);
+                await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, tasksText, replyMarkup);
+              } else if (text.startsWith('/help')) {
+                const helpText =
+                  `ℹ️ *Команды бота:*\n\n` +
+                  `• /start — Главное меню и запуск трекера\n` +
+                  `• /tasks — Список текущих задач\n` +
+                  `• /remind — Проверить невыполненные задачи\n` +
+                  `• /help — Справка`;
+                await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, helpText, {
+                  inline_keyboard: [
+                    [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
+                  ]
+                });
+              }
+            }
+          }
+        }
+      } catch (err: any) {
+        // Sleep on connection error before retry
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+  }
+
+  // Start polling in background
+  startTelegramPolling();
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
