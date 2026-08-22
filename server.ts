@@ -103,6 +103,56 @@ async function answerTelegramCallback(botToken: string, callbackQueryId: string,
   });
 }
 
+function formatCheckInReminderMessage(userData: UserSyncData, appUrl: string) {
+  const todayKey = getTodayKey();
+  const habits = userData.habits || [];
+  const logs = userData.logs || {};
+
+  const todayHabits = habits.filter((h: any) => {
+    if (h.archived) return false;
+    if (h.date) return h.date === todayKey;
+    return true;
+  });
+
+  const pendingHabits = todayHabits.filter((h: any) => {
+    const logKey = `${h.id}_${todayKey}`;
+    return logs[logKey]?.status !== 'done';
+  });
+
+  const doneCount = todayHabits.length - pendingHabits.length;
+
+  let text = `👋 *Привет! Как проходит ваш день? Вы всё успели сделать?*\n\n`;
+  const inlineKeyboard: any[] = [];
+
+  if (pendingHabits.length === 0 && todayHabits.length > 0) {
+    text += `🎉 *Отлично! Все задачи (${todayHabits.length}) на сегодня уже выполнены!* Вы молодец! ✨\n`;
+  } else if (todayHabits.length === 0) {
+    text += `У вас пока нет задач на сегодня. Откройте трекер, чтобы добавить новые цели и заботу о себе!\n`;
+  } else {
+    text += `Осталось невыполненных дел: *${pendingHabits.length}* из *${todayHabits.length}*:\n\n`;
+    pendingHabits.forEach((h: any) => {
+      const icon = h.icon || '💊';
+      const timeNote = h.notes ? ` _(${h.notes})_` : '';
+      text += `⏳ *${icon} ${h.title}*${timeNote}\n`;
+      inlineKeyboard.push([
+        {
+          text: `✅ Отметить: ${h.title}`,
+          callback_data: `done_${h.id}_${todayKey}`
+        }
+      ]);
+    });
+  }
+
+  inlineKeyboard.push([
+    { text: '🚀 Открыть трекер Journey', web_app: { url: appUrl } }
+  ]);
+
+  return {
+    text,
+    replyMarkup: { inline_keyboard: inlineKeyboard }
+  };
+}
+
 function formatTodayTasksMessage(userData: UserSyncData, appUrl: string) {
   const todayKey = getTodayKey();
   const habits = userData.habits || [];
@@ -269,19 +319,27 @@ async function startServer() {
 
       const bot = getMeData.result;
 
+      // Automatically setup webhook for this bot so it receives messages and button callbacks
+      const appUrl = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
+      const webhookUrl = `${appUrl}/api/telegram-webhook`;
+      try {
+        await fetch(`https://api.telegram.org/bot${effectiveToken}/setWebhook?url=${encodeURIComponent(webhookUrl)}`);
+      } catch (whErr) {
+        console.error('Webhook set error:', whErr);
+      }
+
       // 2. If Chat ID provided, try sending a live verification message
       let messageSent = false;
       let sendError: string | null = null;
 
       if (chatId) {
         try {
-          const appUrl = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
           await sendTelegramMessage(
             effectiveToken,
             chatId,
             `🤖 *Связь с ботом @${bot.username} успешно установлена!*\n\n` +
-            `Теперь все ваши привычки и задачи из приложения Journey будут приходить сюда в виде удобных напоминаний с кнопками выполнения.\n\n` +
-            `Напишите команду /today в любой момент, чтобы увидеть список задач!`,
+            `Теперь все ваши задачи из приложения Journey будут приходить сюда в виде напоминаний («Вы всё успели сделать?») с кнопками выполнения.\n\n` +
+            `Напишите /today в чат, чтобы получить актуальный список задач на сегодня!`,
             {
               inline_keyboard: [
                 [{ text: '🚀 Открыть приложение Journey', web_app: { url: appUrl } }]
@@ -363,9 +421,8 @@ async function startServer() {
         return res.json({ success: true, result });
       }
 
-      const { text, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-      const reminderText = `⏰ *Напоминание Journey*\n\n${text}`;
-      const result = await sendTelegramMessage(botToken, targetId, reminderText, replyMarkup);
+      const { text, replyMarkup } = formatCheckInReminderMessage(userData, appUrl);
+      const result = await sendTelegramMessage(botToken, targetId, text, replyMarkup);
       res.json({ success: true, result });
     } catch (err: any) {
       console.error('Error sending reminder:', err);
@@ -589,10 +646,9 @@ async function startServer() {
       if (pendingHabits.length > 0) {
         try {
           const appUrl = process.env.APP_URL || 'https://t.me';
-          const { text, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-          const reminderText = `⏰ *Напоминание Journey*\n\nПора уделить внимание здоровью и привычкам!\n\n${text}`;
+          const { text, replyMarkup } = formatCheckInReminderMessage(userData, appUrl);
           
-          await sendTelegramMessage(botToken, userData.chatId, reminderText, replyMarkup);
+          await sendTelegramMessage(botToken, userData.chatId, text, replyMarkup);
 
           userData.lastReminderDate = todayKey;
           userData.lastReminderTimeSlot = timeSlot;

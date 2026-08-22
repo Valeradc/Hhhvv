@@ -12,7 +12,6 @@ import { JourneyTaskList } from './components/JourneyTaskList';
 import { MonthPickerModal } from './components/MonthPickerModal';
 import { CreateHabitModal } from './components/CreateHabitModal';
 import { TelegramSyncModal } from './components/TelegramSyncModal';
-import { BotChatView } from './components/BotChatView';
 import { NotificationToast, ActiveReminderNotification } from './components/NotificationToast';
 
 const LOCAL_STORAGE_HABITS_KEY = 'journey_care_tasks_v1';
@@ -22,7 +21,6 @@ const LOCAL_STORAGE_BOT_TOKEN_KEY = 'journey_bot_token_v1';
 const LOCAL_STORAGE_REMINDERS_KEY = 'journey_reminders_enabled_v1';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<'tracker' | 'chat'>('tracker');
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
 
   const [botToken, setBotToken] = useState<string>(() => {
@@ -114,15 +112,7 @@ export default function App() {
     return {};
   });
 
-  // Calculate pending tasks for today
-  const pendingTasksToday = habits.filter((h) => {
-    if (h.archived) return false;
-    if (h.date && h.date !== selectedDateKey) return false;
-    const logKey = `${h.id}_${selectedDateKey}`;
-    return logs[logKey]?.status !== 'done';
-  });
-
-  // Sync to backend server
+  // Sync to backend server for Telegram bot
   const syncToBackend = useCallback((currentHabits: Habit[], currentLogs: Record<string, HabitLog>) => {
     const effectiveChatId = customChatId || (telegramUser?.id ? String(telegramUser.id) : '');
     fetch('/api/sync-tasks', {
@@ -212,7 +202,7 @@ export default function App() {
     }));
   };
 
-  // Trigger test/instant reminder (both in-app toast, audio chime, and optional Telegram dispatch)
+  // Trigger test/instant reminder (both in-app toast, audio chime, and Telegram dispatch)
   const handleTriggerInstantReminder = (delaySeconds = 0) => {
     const pending = habits.find((h) => {
       const logKey = `${h.id}_${selectedDateKey}`;
@@ -220,7 +210,7 @@ export default function App() {
     }) || habits[0];
 
     const messageText = pending
-      ? `Пора уделить время: «${pending.title}» (${pending.notes || 'запланировано на сегодня'})`
+      ? `Вы всё успели сделать? Пора уделить время: «${pending.title}» (${pending.notes || 'запланировано на сегодня'})`
       : 'Все дела на сегодня выполнены! Вы отлично справляетесь!';
 
     const fireReminder = () => {
@@ -229,21 +219,21 @@ export default function App() {
 
       setActiveToast({
         id: `toast_${Date.now()}`,
-        title: 'Напоминание Journey Care',
+        title: 'Напоминание Journey',
         message: messageText,
         taskId: pending?.id,
         taskTitle: pending?.title,
         icon: pending?.icon || '💊'
       });
 
-      showSystemNotification('⏰ Journey Care', messageText, pending?.icon || '💊');
+      showSystemNotification('⏰ Journey', messageText, pending?.icon || '💊');
 
       // Auto-hide toast after 8 seconds
       setTimeout(() => {
         setActiveToast((current) => (current?.id.startsWith('toast_') ? null : current));
       }, 8000);
 
-      // Also trigger backend telegram notification if configured
+      // Trigger Telegram notification
       const targetChatId = customChatId || (telegramUser?.id ? String(telegramUser.id) : '');
       if (botToken && targetChatId) {
         fetch('/api/send-reminder', {
@@ -264,7 +254,7 @@ export default function App() {
       setActiveToast({
         id: `scheduled_${Date.now()}`,
         title: 'Таймер запущен ⏱️',
-        message: `Напоминание появится через ${delaySeconds} секунд...`
+        message: `Напоминание сработает через ${delaySeconds} секунд...`
       });
       setTimeout(() => {
         fireReminder();
@@ -306,80 +296,62 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8F8FA] text-neutral-900 flex flex-col max-w-md mx-auto relative shadow-2xl font-sans selection:bg-neutral-200">
-      {/* Floating Interactive Notification Toast */}
+      {/* Floating Notification Toast */}
       <NotificationToast
         notification={activeToast}
         onClose={() => setActiveToast(null)}
         onCompleteTask={(id) => handleToggleStatus(id)}
-        onOpenChat={() => setActiveView('chat')}
+        onOpenChat={() => setIsSyncModalOpen(true)}
       />
 
-      {/* Top Header with Segmented View Switcher */}
+      {/* Clean Header */}
       <Header
-        activeView={activeView}
-        onViewChange={setActiveView}
         onOpenCreate={() => {
           setEditingHabit(null);
           setIsCreateModalOpen(true);
         }}
         onOpenSync={() => setIsSyncModalOpen(true)}
         remindersEnabled={remindersEnabled}
-        pendingCount={pendingTasksToday.length}
       />
 
-      {/* Main View Area */}
-      {activeView === 'tracker' ? (
-        <main className="flex-1 space-y-1 pb-8">
-          {/* Horizontal Date Strip */}
-          <WeekDateStrip
-            selectedDate={selectedDate}
-            onSelectDate={(d) => setSelectedDate(d)}
-            logs={logs}
-          />
+      {/* Main Single-View Tracker */}
+      <main className="flex-1 space-y-1 pb-8">
+        {/* Horizontal Date Strip */}
+        <WeekDateStrip
+          selectedDate={selectedDate}
+          onSelectDate={(d) => setSelectedDate(d)}
+          logs={logs}
+        />
 
-          {/* Date Selector Pill (e.g. June 18 ∨) */}
-          <DateSelectorPill
-            selectedDate={selectedDate}
-            onOpenMonthPicker={() => setIsMonthPickerOpen(true)}
-          />
+        {/* Date Selector Pill (e.g. June 18 ∨) */}
+        <DateSelectorPill
+          selectedDate={selectedDate}
+          onOpenMonthPicker={() => setIsMonthPickerOpen(true)}
+        />
 
-          {/* Insight Banner (Lumina Insight) */}
-          <InsightBanner
-            selectedDate={selectedDate}
-            logs={logs}
-          />
+        {/* Insight Banner (Lumina Insight) */}
+        <InsightBanner
+          selectedDate={selectedDate}
+          logs={logs}
+        />
 
-          {/* Today's Journey / Care Tasks List */}
-          <JourneyTaskList
-            selectedDate={selectedDate}
-            habits={habits}
-            logs={logs}
-            onToggleStatus={handleToggleStatus}
-            onOpenCreate={() => {
-              setEditingHabit(null);
-              setIsCreateModalOpen(true);
-            }}
-            onEditHabit={(h) => {
-              setEditingHabit(h);
-              setIsCreateModalOpen(true);
-            }}
-            onDeleteHabit={handleDeleteHabit}
-          />
-        </main>
-      ) : (
-        /* Interactive Telegram Bot Chat View */
-        <BotChatView
+        {/* Today's Journey / Care Tasks List */}
+        <JourneyTaskList
+          selectedDate={selectedDate}
           habits={habits}
           logs={logs}
-          selectedDate={selectedDate}
           onToggleStatus={handleToggleStatus}
-          telegramUser={telegramUser}
-          botToken={botToken}
-          customChatId={customChatId}
-          onOpenSettings={() => setIsSyncModalOpen(true)}
-          onTriggerInstantReminder={handleTriggerInstantReminder}
+          onOpenCreate={() => {
+            setEditingHabit(null);
+            setIsCreateModalOpen(true);
+          }}
+          onEditHabit={(h) => {
+            setEditingHabit(h);
+            setIsCreateModalOpen(true);
+          }}
+          onDeleteHabit={handleDeleteHabit}
         />
-      )}
+      </main>
 
       {/* Modals */}
       <CreateHabitModal

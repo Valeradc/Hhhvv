@@ -6,14 +6,15 @@ import {
   CheckCircle2,
   Bot,
   ShieldCheck,
-  Sparkles,
   RefreshCw,
   Key,
   ExternalLink,
-  HelpCircle,
   Clock,
   Volume2,
-  AlertCircle
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  MessageCircle
 } from 'lucide-react';
 import { TelegramUser, Habit, HabitLog } from '../types';
 import { triggerHaptic } from '../utils/telegram';
@@ -66,6 +67,8 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ success: boolean; text: string } | null>(null);
 
+  const [showGuide, setShowGuide] = useState(false);
+
   const [notificationsGranted, setNotificationsGranted] = useState(
     typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
   );
@@ -80,7 +83,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
             setVerifyResult({
               success: true,
               bot: data.bot,
-              message: `Бот @${data.bot.username} готов к работе`
+              message: `Бот @${data.bot.username} подключен и активен`
             });
           }
         })
@@ -94,7 +97,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
     if (!cleanToken) {
       setVerifyResult({
         success: false,
-        error: 'Пожалуйста, вставьте токен от @BotFather'
+        error: 'Пожалуйста, вставьте токен вашего бота из @BotFather'
       });
       return;
     }
@@ -150,7 +153,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
     if (!targetToken) {
       setSendResult({
         success: false,
-        text: 'Сначала введите токен вашего бота от @BotFather'
+        text: 'Сначала укажите токен бота от @BotFather'
       });
       return;
     }
@@ -158,7 +161,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
     if (!targetChatId) {
       setSendResult({
         success: false,
-        text: 'Укажите ваш Telegram Chat ID (узнать можно у @userinfobot)'
+        text: 'Укажите ваш числовой Telegram Chat ID'
       });
       return;
     }
@@ -183,14 +186,14 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
       if (data.success) {
         setSendResult({
           success: true,
-          text: '✅ Напоминание со списком задач успешно отправлено в ваш Telegram!'
+          text: '✅ Уведомление «Вы всё успели сделать?» отправлено в чат вашего Telegram бота!'
         });
         triggerHaptic('success');
         playReminderChime();
       } else {
         setSendResult({
           success: false,
-          text: data.error || 'Ошибка при отправке в Telegram'
+          text: data.error || 'Ошибка при отправке сообщения в Telegram'
         });
         triggerHaptic('warning');
       }
@@ -216,7 +219,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fade-in select-none">
-      <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100 max-h-[90vh] overflow-y-auto">
+      <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100 max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
           <div className="flex items-center gap-2.5">
@@ -225,10 +228,10 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-base text-neutral-900 leading-tight">
-                Напоминания в Telegram
+                Напоминания в чат Telegram
               </h3>
               <p className="text-[11px] text-neutral-500 font-normal">
-                Прямая отправка задач и уведомлений в чат
+                Бот присылает задачи и проверяет их выполнение
               </p>
             </div>
           </div>
@@ -240,12 +243,48 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
           </button>
         </div>
 
-        {/* Step 1: Telegram Bot Token */}
+        {/* Step-by-Step Guide Accordion */}
+        <div className="bg-blue-50/70 rounded-2xl border border-blue-100 overflow-hidden">
+          <button
+            onClick={() => setShowGuide(!showGuide)}
+            className="w-full p-3 flex items-center justify-between text-left text-xs font-bold text-blue-900"
+          >
+            <div className="flex items-center gap-2">
+              <MessageCircle className="w-4 h-4 text-blue-600" />
+              <span>Инструкция: как настроить в @BotFather за 1 минуту</span>
+            </div>
+            {showGuide ? <ChevronUp className="w-4 h-4 text-blue-600" /> : <ChevronDown className="w-4 h-4 text-blue-600" />}
+          </button>
+
+          {showGuide && (
+            <div className="p-3.5 pt-0 text-[11px] text-blue-950 space-y-2 border-t border-blue-100/70">
+              <ol className="list-decimal list-inside space-y-1.5 leading-relaxed">
+                <li>
+                  Откройте официальный бот <strong>@BotFather</strong> в Telegram и отправьте команду <code>/newbot</code>.
+                </li>
+                <li>
+                  Задайте имя и юзернейм (например <code>MyJourneyBot</code>).
+                </li>
+                <li>
+                  Скопируйте полученный <strong>HTTP API Token</strong> и вставьте в поле ниже.
+                </li>
+                <li>
+                  <strong>Важно:</strong> Откройте диалог с созданным ботом в Telegram и нажмите кнопку <strong>«Запустить» (/start)</strong>.
+                </li>
+                <li>
+                  <em>(По желанию) Кнопка меню в боте:</em> В @BotFather отправьте <code>/setmenubutton</code>, выберите вашего бота, отправьте URL этого приложения и назовите кнопку (например <code>Открыть задачи</code>).
+                </li>
+              </ol>
+            </div>
+          )}
+        </div>
+
+        {/* Bot Credentials Form */}
         <div className="bg-neutral-50 rounded-2xl p-4 border border-neutral-200/80 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-900">
               <Key className="w-3.5 h-3.5 text-blue-600" />
-              <span>1. Токен вашего бота (от @BotFather)</span>
+              <span>Токен вашего бота (@BotFather)</span>
             </div>
             {verifyResult?.success && (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
@@ -255,7 +294,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
             )}
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <input
               type="text"
               value={tokenInput}
@@ -263,8 +302,8 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
               placeholder="1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ"
               className="w-full px-3 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-900 text-xs font-mono focus:outline-none focus:border-neutral-900"
             />
-            <p className="text-[11px] text-neutral-500 flex items-center justify-between">
-              <span>Создайте бота за 1 минуту в Telegram:</span>
+            <p className="text-[10px] text-neutral-500 flex items-center justify-between">
+              <span>Создать бота в Telegram:</span>
               <a
                 href="https://t.me/BotFather"
                 target="_blank"
@@ -277,24 +316,22 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
             </p>
           </div>
 
-          {/* Step 2: Chat ID */}
+          {/* Chat ID Field */}
           <div className="space-y-1 pt-1 border-t border-neutral-200/60">
             <label className="block text-xs font-bold text-neutral-900">
-              2. Ваш Telegram Chat ID
+              Ваш Telegram Chat ID
             </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={chatIdInput}
-                onChange={(e) => setChatIdInput(e.target.value)}
-                placeholder="Например: 582194812"
-                className="flex-1 px-3 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-900 text-xs font-mono focus:outline-none focus:border-neutral-900"
-              />
-            </div>
+            <input
+              type="text"
+              value={chatIdInput}
+              onChange={(e) => setChatIdInput(e.target.value)}
+              placeholder="Например: 582194812"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-900 text-xs font-mono focus:outline-none focus:border-neutral-900"
+            />
             <p className="text-[10px] text-neutral-500">
               {telegramUser?.id
-                ? '✅ Определен автоматически из вашего Telegram аккаунта.'
-                : 'Числовой ID можно мгновенно узнать у официального бота @userinfobot.'}
+                ? '✅ Определен автоматически из вашего аккаунта Telegram.'
+                : 'Числовой ID можно мгновенно узнать у @userinfobot в Telegram.'}
             </p>
           </div>
 
@@ -309,7 +346,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
             ) : (
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
             )}
-            <span>Проверить и сохранить токен</span>
+            <span>Сохранить токен и привязать бота</span>
           </button>
 
           {verifyResult && (
@@ -321,11 +358,9 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
               }`}
             >
               {verifyResult.success ? (
-                <div className="space-y-1">
-                  <div className="font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{verifyResult.message}</span>
-                  </div>
+                <div className="font-bold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{verifyResult.message}</span>
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -354,7 +389,7 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
             ) : (
               <Send className="w-4 h-4" />
             )}
-            <span>Отправить список задач в Telegram бот прямо сейчас</span>
+            <span>Отправить напоминание «Вы всё успели?» в Telegram прямо сейчас</span>
           </button>
 
           {sendResult && (
@@ -394,10 +429,10 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
           <div className="flex items-center justify-between pt-1 border-t border-neutral-200/60">
             <div>
               <p className="text-xs font-semibold text-neutral-800">
-                Push-уведомления на устройстве
+                Push-уведомления
               </p>
               <p className="text-[10px] text-neutral-500">
-                Всплывают даже при закрытой вкладке
+                Всплывают на экране даже при закрытой вкладке
               </p>
             </div>
             <button
