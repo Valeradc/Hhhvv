@@ -44,7 +44,7 @@ export interface DayProgress {
 
 export type ThemeMode = 'dark' | 'light';
 
-export type TabType = 'home' | 'calendar' | 'analytics' | 'profile';
+export type TabType = 'home' | 'bot_chat' | 'calendar' | 'analytics' | 'profile';
 
 export interface TelegramUser {
   id?: number;
@@ -55,3 +55,21 @@ export interface TelegramUser {
   language_code?: string;
 }
 
+export interface BotChatMessage {
+  id: string;
+  sender: 'bot' | 'user';
+  text: string;
+  timestamp: number;
+  type?: 'reminder' | 'task_list' | 'text' | 'greeting' | 'system';
+  tasks?: Array<{
+    id: string;
+    title: string;
+    icon: string;
+    done: boolean;
+    notes?: string;
+  }>;
+  quickActions?: Array<{
+    label: string;
+    command: string;
+  }>;
+}

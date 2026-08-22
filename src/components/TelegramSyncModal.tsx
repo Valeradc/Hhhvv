@@ -1,7 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { X, Send, Bell, CheckCircle2, Bot, ShieldCheck, Sparkles, RefreshCw } from 'lucide-react';
+import {
+  X,
+  Send,
+  Bell,
+  CheckCircle2,
+  Bot,
+  ShieldCheck,
+  Sparkles,
+  RefreshCw,
+  Key,
+  ExternalLink,
+  HelpCircle,
+  Clock,
+  Volume2,
+  AlertCircle
+} from 'lucide-react';
 import { TelegramUser, Habit, HabitLog } from '../types';
 import { triggerHaptic } from '../utils/telegram';
+import { requestNotificationPermission, playReminderChime } from '../utils/notifications';
 
 interface TelegramSyncModalProps {
   isOpen: boolean;
@@ -11,8 +27,11 @@ interface TelegramSyncModalProps {
   logs: Record<string, HabitLog>;
   customChatId: string;
   onSaveCustomChatId: (id: string) => void;
+  botToken: string;
+  onSaveBotToken: (token: string) => void;
   remindersEnabled: boolean;
   onToggleReminders: (enabled: boolean) => void;
+  onTriggerTestReminder: (delaySeconds?: number) => void;
 }
 
 export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
@@ -23,32 +42,124 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
   logs,
   customChatId,
   onSaveCustomChatId,
+  botToken,
+  onSaveBotToken,
   remindersEnabled,
-  onToggleReminders
+  onToggleReminders,
+  onTriggerTestReminder
 }) => {
   if (!isOpen) return null;
 
+  const [tokenInput, setTokenInput] = useState(botToken || '');
   const [chatIdInput, setChatIdInput] = useState(
     customChatId || (telegramUser?.id ? String(telegramUser.id) : '')
   );
-  const [botInfo, setBotInfo] = useState<{ configured: boolean; bot?: any } | null>(null);
+
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    success: boolean;
+    bot?: any;
+    message?: string;
+    error?: string;
+  } | null>(null);
+
   const [isSending, setIsSending] = useState(false);
-  const [sendResult, setSendResult] = useState<string | null>(null);
-  const [isSettingWebhook, setIsSettingWebhook] = useState(false);
-  const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
+  const [sendResult, setSendResult] = useState<{ success: boolean; text: string } | null>(null);
 
-  // Fetch bot info on open
+  const [notificationsGranted, setNotificationsGranted] = useState(
+    typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
+  );
+
+  // Check bot connection on modal open
   useEffect(() => {
-    fetch('/api/bot-info')
-      .then((res) => res.json())
-      .then((data) => setBotInfo(data))
-      .catch(() => setBotInfo({ configured: false }));
-  }, [isOpen]);
+    if (botToken) {
+      fetch(`/api/bot-info?token=${encodeURIComponent(botToken)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.configured && data.bot) {
+            setVerifyResult({
+              success: true,
+              bot: data.bot,
+              message: `Бот @${data.bot.username} готов к работе`
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, botToken]);
 
-  const handleSendTestReminder = async () => {
+  // Test & Verify Bot
+  const handleVerifyBot = async () => {
+    const cleanToken = tokenInput.trim();
+    if (!cleanToken) {
+      setVerifyResult({
+        success: false,
+        error: 'Пожалуйста, вставьте токен от @BotFather'
+      });
+      return;
+    }
+
+    setIsVerifying(true);
+    setVerifyResult(null);
+    triggerHaptic('light');
+
+    try {
+      const res = await fetch('/api/test-bot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botToken: cleanToken,
+          chatId: chatIdInput.trim()
+        })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        onSaveBotToken(cleanToken);
+        onSaveCustomChatId(chatIdInput.trim());
+        setVerifyResult({
+          success: true,
+          bot: data.bot,
+          message: data.message
+        });
+        triggerHaptic('success');
+        playReminderChime();
+      } else {
+        setVerifyResult({
+          success: false,
+          error: data.error || 'Не удалось связаться с Telegram API'
+        });
+        triggerHaptic('warning');
+      }
+    } catch (e: any) {
+      setVerifyResult({
+        success: false,
+        error: 'Ошибка связи с сервером: ' + e.message
+      });
+      triggerHaptic('warning');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  // Send Direct Reminder to Telegram
+  const handleSendTelegramReminder = async () => {
     const targetChatId = chatIdInput.trim() || (telegramUser?.id ? String(telegramUser.id) : '');
+    const targetToken = tokenInput.trim() || botToken;
+
+    if (!targetToken) {
+      setSendResult({
+        success: false,
+        text: 'Сначала введите токен вашего бота от @BotFather'
+      });
+      return;
+    }
+
     if (!targetChatId) {
-      alert('Пожалуйста, укажите ваш Telegram Chat ID для отправки напоминания');
+      setSendResult({
+        success: false,
+        text: 'Укажите ваш Telegram Chat ID (узнать можно у @userinfobot)'
+      });
       return;
     }
 
@@ -63,120 +174,254 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
         body: JSON.stringify({
           chatId: targetChatId,
           userId: telegramUser?.id || targetChatId,
+          botToken: targetToken,
           habits,
           logs
         })
       });
       const data = await res.json();
       if (data.success) {
-        setSendResult('Напоминание успешно отправлено в чат бота!');
+        setSendResult({
+          success: true,
+          text: '✅ Напоминание со списком задач успешно отправлено в ваш Telegram!'
+        });
         triggerHaptic('success');
+        playReminderChime();
       } else {
-        setSendResult(data.error || 'Ошибка при отправке. Проверьте токен бота в настройках.');
+        setSendResult({
+          success: false,
+          text: data.error || 'Ошибка при отправке в Telegram'
+        });
         triggerHaptic('warning');
       }
     } catch (e: any) {
-      setSendResult('Ошибка связи с сервером: ' + e.message);
+      setSendResult({
+        success: false,
+        text: 'Ошибка: ' + e.message
+      });
       triggerHaptic('warning');
     } finally {
       setIsSending(false);
     }
   };
 
-  const handleSetupWebhook = async () => {
-    setIsSettingWebhook(true);
-    setWebhookStatus(null);
-    try {
-      const res = await fetch('/api/setup-telegram-webhook');
-      const data = await res.json();
-      if (data.telegramResponse?.ok) {
-        setWebhookStatus('Вебхук успешно подключен к вашему боту!');
-        triggerHaptic('success');
-      } else {
-        setWebhookStatus(data.error || data.telegramResponse?.description || 'Ошибка настройки вебхука');
-      }
-    } catch (e: any) {
-      setWebhookStatus('Ошибка: ' + e.message);
-    } finally {
-      setIsSettingWebhook(false);
+  const handleRequestPush = async () => {
+    const granted = await requestNotificationPermission();
+    setNotificationsGranted(granted);
+    if (granted) {
+      triggerHaptic('success');
+      playReminderChime();
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4 animate-fade-in select-none">
-      <div className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fade-in select-none">
+      <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-neutral-100 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
-              <Bot className="w-4 h-4" />
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-neutral-900 text-white flex items-center justify-center shadow-xs">
+              <Bot className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-bold text-base text-neutral-900 leading-tight">
-                Синхронизация с ботом
+                Напоминания в Telegram
               </h3>
               <p className="text-[11px] text-neutral-500 font-normal">
-                Уведомления и задачи прямо в Telegram
+                Прямая отправка задач и уведомлений в чат
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
+            className="p-1.5 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Telegram User / Status */}
-        <div className="bg-neutral-50 rounded-2xl p-3.5 border border-neutral-200/70 space-y-2">
+        {/* Step 1: Telegram Bot Token */}
+        <div className="bg-neutral-50 rounded-2xl p-4 border border-neutral-200/80 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-neutral-500">Статус аккаунта:</span>
-            {telegramUser ? (
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-900">
+              <Key className="w-3.5 h-3.5 text-blue-600" />
+              <span>1. Токен вашего бота (от @BotFather)</span>
+            </div>
+            {verifyResult?.success && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                 <CheckCircle2 className="w-3 h-3" />
-                @{telegramUser.username || telegramUser.first_name || 'Подключен'}
-              </span>
-            ) : (
-              <span className="text-xs font-semibold text-neutral-600 bg-neutral-200/70 px-2 py-0.5 rounded-full">
-                Web Режим
+                @{verifyResult.bot?.username || 'Бот подключен'}
               </span>
             )}
           </div>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
-              Telegram Chat ID / User ID:
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-900 text-xs font-mono focus:outline-none focus:border-neutral-900"
+            />
+            <p className="text-[11px] text-neutral-500 flex items-center justify-between">
+              <span>Создайте бота за 1 минуту в Telegram:</span>
+              <a
+                href="https://t.me/BotFather"
+                target="_blank"
+                rel="noreferrer"
+                className="font-bold text-blue-600 hover:underline inline-flex items-center gap-0.5"
+              >
+                <span>@BotFather</span>
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </p>
+          </div>
+
+          {/* Step 2: Chat ID */}
+          <div className="space-y-1 pt-1 border-t border-neutral-200/60">
+            <label className="block text-xs font-bold text-neutral-900">
+              2. Ваш Telegram Chat ID
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={chatIdInput}
-                onChange={(e) => {
-                  setChatIdInput(e.target.value);
-                  onSaveCustomChatId(e.target.value);
-                }}
-                placeholder="Например: 123456789"
-                className="flex-1 px-3 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-900 text-xs font-medium focus:outline-none focus:border-neutral-900"
+                onChange={(e) => setChatIdInput(e.target.value)}
+                placeholder="Например: 582194812"
+                className="flex-1 px-3 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-900 text-xs font-mono focus:outline-none focus:border-neutral-900"
               />
             </div>
-            <p className="text-[10px] text-neutral-400 mt-1 leading-tight">
-              {telegramUser
-                ? 'Автоматически определен из Telegram WebApp.'
-                : 'Узнать свой Chat ID можно у бота @userinfobot в Telegram.'}
+            <p className="text-[10px] text-neutral-500">
+              {telegramUser?.id
+                ? '✅ Определен автоматически из вашего Telegram аккаунта.'
+                : 'Числовой ID можно мгновенно узнать у официального бота @userinfobot.'}
             </p>
+          </div>
+
+          {/* Connect & Test Button */}
+          <button
+            onClick={handleVerifyBot}
+            disabled={isVerifying || !tokenInput.trim()}
+            className="w-full py-2.5 px-3 rounded-xl bg-neutral-900 hover:bg-black text-white text-xs font-bold transition-all flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50 shadow-xs"
+          >
+            {isVerifying ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            )}
+            <span>Проверить и сохранить токен</span>
+          </button>
+
+          {verifyResult && (
+            <div
+              className={`p-2.5 rounded-xl text-xs font-medium border ${
+                verifyResult.success
+                  ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                  : 'bg-amber-50 text-amber-900 border-amber-200'
+              }`}
+            >
+              {verifyResult.success ? (
+                <div className="space-y-1">
+                  <div className="font-bold flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{verifyResult.message}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="font-bold flex items-center gap-1 text-amber-800">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                    <span>{verifyResult.error}</span>
+                  </div>
+                  <p className="text-[11px] text-amber-700">
+                    💡 Не забудьте открыть диалог со своим ботом в Telegram и нажать <strong>/start</strong>.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Action: Send Real Telegram Reminder */}
+        <div className="space-y-2">
+          <button
+            onClick={handleSendTelegramReminder}
+            disabled={isSending}
+            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 active:scale-98 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {isSending ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            <span>Отправить список задач в Telegram бот прямо сейчас</span>
+          </button>
+
+          {sendResult && (
+            <div
+              className={`p-3 rounded-2xl text-xs font-medium border ${
+                sendResult.success
+                  ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                  : 'bg-rose-50 text-rose-900 border-rose-200'
+              }`}
+            >
+              {sendResult.text}
+            </div>
+          )}
+        </div>
+
+        {/* Live Instant In-App Test & Browser Push */}
+        <div className="bg-neutral-50 rounded-2xl p-3.5 border border-neutral-200/80 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-neutral-700" />
+              <span className="text-xs font-bold text-neutral-900">
+                Тест живого напоминания
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                onTriggerTestReminder(5);
+                onClose();
+              }}
+              className="px-2.5 py-1 rounded-xl bg-neutral-900 text-white text-[11px] font-bold shadow-xs active:scale-95 transition-all flex items-center gap-1"
+            >
+              <Volume2 className="w-3 h-3 text-amber-300" />
+              <span>Через 5 сек</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between pt-1 border-t border-neutral-200/60">
+            <div>
+              <p className="text-xs font-semibold text-neutral-800">
+                Push-уведомления на устройстве
+              </p>
+              <p className="text-[10px] text-neutral-500">
+                Всплывают даже при закрытой вкладке
+              </p>
+            </div>
+            <button
+              onClick={handleRequestPush}
+              className={`px-2.5 py-1 rounded-full text-xs font-bold transition-all ${
+                notificationsGranted
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-neutral-200 hover:bg-neutral-300 text-neutral-800'
+              }`}
+            >
+              {notificationsGranted ? 'Включено ✓' : 'Разрешить'}
+            </button>
           </div>
         </div>
 
-        {/* Reminders Toggle */}
-        <div className="flex items-center justify-between p-3.5 bg-neutral-50 rounded-2xl border border-neutral-200/70">
+        {/* Automatic Reminders Toggle */}
+        <div className="flex items-center justify-between p-3.5 bg-neutral-50 rounded-2xl border border-neutral-200/80">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-xl bg-neutral-900 text-white flex items-center justify-center">
               <Bell className="w-3.5 h-3.5" />
             </div>
             <div>
               <p className="text-xs font-bold text-neutral-900 leading-tight">
-                Авто-напоминания в чат
+                Авто-напоминания по расписанию
               </p>
               <p className="text-[11px] text-neutral-500">
                 Утром (08:00), днем (13:00) и вечером (20:00)
@@ -198,60 +443,6 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
               }`}
             />
           </button>
-        </div>
-
-        {/* Action: Send Test Notification */}
-        <div className="space-y-2">
-          <button
-            onClick={handleSendTestReminder}
-            disabled={isSending}
-            className="w-full py-3 px-4 rounded-2xl bg-neutral-900 hover:bg-black text-white font-semibold text-xs shadow-sm active:scale-98 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {isSending ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-            <span>Отправить список задач в чат бота</span>
-          </button>
-
-          {sendResult && (
-            <p className="text-xs text-center font-medium p-2 rounded-xl bg-purple-50 text-purple-900 border border-purple-100">
-              {sendResult}
-            </p>
-          )}
-        </div>
-
-        {/* Bot Commands Guide */}
-        <div className="bg-purple-50/70 border border-purple-100 rounded-2xl p-3 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-purple-950 font-bold text-xs">
-            <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-            <span>Команды в чате Telegram:</span>
-          </div>
-          <ul className="text-[11px] text-purple-900 space-y-1">
-            <li>• <strong className="font-semibold">/today</strong> — присылает список задач на сегодня с кнопками выполнения</li>
-            <li>• <strong className="font-semibold">/remind</strong> — запросить немедленное напоминание о невыполненных задачах</li>
-            <li>• Кнопки <strong className="font-semibold">[✅ Выполнить]</strong> прямо в чате отмечают задачи выполненными!</li>
-          </ul>
-        </div>
-
-        {/* Webhook Connection Button (if bot token configured) */}
-        <div className="pt-1">
-          <button
-            onClick={handleSetupWebhook}
-            disabled={isSettingWebhook}
-            className="w-full py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-[11px] transition-colors flex items-center justify-center gap-1.5"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-neutral-500" />
-            <span>
-              {isSettingWebhook ? 'Подключение вебхука...' : 'Обновить связь бота с сервером (Webhook)'}
-            </span>
-          </button>
-          {webhookStatus && (
-            <p className="text-[10px] text-center text-neutral-600 mt-1">
-              {webhookStatus}
-            </p>
-          )}
         </div>
       </div>
     </div>

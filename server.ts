@@ -7,6 +7,7 @@ import { GoogleGenAI } from '@google/genai';
 interface UserSyncData {
   userId: string;
   chatId: string | number;
+  botToken?: string;
   username?: string;
   firstName?: string;
   habits: any[];
@@ -62,7 +63,11 @@ async function sendTelegramMessage(botToken: string, chatId: string | number, te
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
-  return await res.json();
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.description || `Telegram API Error (${res.status})`);
+  }
+  return data;
 }
 
 async function editTelegramMessage(botToken: string, chatId: string | number, messageId: number, text: string, replyMarkup?: any) {
@@ -111,16 +116,16 @@ function formatTodayTasksMessage(userData: UserSyncData, appUrl: string) {
 
   if (todayHabits.length === 0) {
     return {
-      text: `📋 *Ваш план на сегодня (${todayKey})*:\n\nУ вас пока нет запланированных задач на сегодня.\nОткройте приложение, чтобы добавить задачи и привычки!`,
+      text: `📋 *Ваш план заботы на сегодня (${todayKey})*:\n\nУ вас пока нет активных задач.\nОткройте приложение Journey, чтобы добавить привычки и цели!`,
       replyMarkup: {
         inline_keyboard: [
-          [{ text: '🚀 Открыть Journey', web_app: { url: appUrl } }]
+          [{ text: '🚀 Открыть трекер Journey', web_app: { url: appUrl } }]
         ]
       }
     };
   }
 
-  let text = `📋 *Ваш план на сегодня (${todayKey})*:\n\n`;
+  let text = `📋 *Ваш план заботы на сегодня (${todayKey})*:\n\n`;
   const inlineKeyboard: any[] = [];
   let pendingCount = 0;
   let doneCount = 0;
@@ -136,11 +141,11 @@ function formatTodayTasksMessage(userData: UserSyncData, appUrl: string) {
       text += `✅ *${icon} ${h.title}*${timeNote} — _Выполнено_\n`;
     } else {
       pendingCount++;
-      text += `⏳ *${icon} ${h.title}*${timeNote} — _Ожидает_\n`;
+      text += `⏳ *${icon} ${h.title}*${timeNote} — _Ожидает выполнения_\n`;
       // Add quick-complete button
       inlineKeyboard.push([
         {
-          text: `✅ Выполнить: ${h.title}`,
+          text: `✅ Отметить: ${h.title}`,
           callback_data: `done_${h.id}_${todayKey}`
         }
       ]);
@@ -148,13 +153,13 @@ function formatTodayTasksMessage(userData: UserSyncData, appUrl: string) {
   });
 
   if (pendingCount === 0 && doneCount > 0) {
-    text += `\n🎉 *Великолепно! Все задачи на сегодня выполнены!* Вы отлично заботитесь о себе.`;
+    text += `\n🎉 *Все запланированные задачи на сегодня выполнены!* Вы отлично справляетесь! ✨`;
   } else {
     text += `\n🎯 Осталось выполнить: *${pendingCount}* из *${todayHabits.length}*`;
   }
 
   inlineKeyboard.push([
-    { text: '🚀 Открыть Journey в приложении', web_app: { url: appUrl } }
+    { text: '🚀 Открыть приложение Journey', web_app: { url: appUrl } }
   ]);
 
   return {
@@ -202,12 +207,13 @@ async function startServer() {
   // API Route: Sync Tasks from WebApp to Server / Bot Cache
   app.post('/api/sync-tasks', (req, res) => {
     try {
-      const { userId, chatId, username, firstName, habits, logs, remindersEnabled } = req.body;
+      const { userId, chatId, botToken, username, firstName, habits, logs, remindersEnabled } = req.body;
       const effectiveId = String(chatId || userId || 'default_user');
 
       const existing: UserSyncData = userStore[effectiveId] || {
         userId: effectiveId,
         chatId: chatId || userId || '',
+        botToken: botToken || undefined,
         username: undefined,
         firstName: undefined,
         remindersEnabled: true,
@@ -220,8 +226,9 @@ async function startServer() {
         ...existing,
         userId: effectiveId,
         chatId: chatId || existing.chatId || effectiveId,
-        username: username || existing.username,
-        firstName: firstName || existing.firstName,
+        botToken: botToken || existing.botToken,
+        username: username !== undefined ? username : existing.username,
+        firstName: firstName !== undefined ? firstName : existing.firstName,
         habits: habits !== undefined ? habits : existing.habits,
         logs: logs !== undefined ? logs : existing.logs,
         remindersEnabled: remindersEnabled !== undefined ? remindersEnabled : existing.remindersEnabled,
@@ -236,31 +243,115 @@ async function startServer() {
     }
   });
 
-  // API Route: Send direct Telegram reminder into chat
-  app.post('/api/send-reminder', async (req, res) => {
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
-    if (!botToken) {
+  // API Route: Test Bot Token & Send Greeting
+  app.post('/api/test-bot', async (req, res) => {
+    const { botToken: customToken, chatId } = req.body;
+    const effectiveToken = (customToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+
+    if (!effectiveToken) {
       return res.status(400).json({
-        error: 'TELEGRAM_BOT_TOKEN is not configured in .env / Settings'
+        success: false,
+        error: 'Токен бота не указан. Вставьте токен от @BotFather (например: 123456789:ABCDefGHIjk).'
       });
     }
 
-    const { chatId, userId, customMessage } = req.body;
+    try {
+      // 1. Verify Bot Token via Telegram getMe
+      const getMeRes = await fetch(`https://api.telegram.org/bot${effectiveToken}/getMe`);
+      const getMeData = await getMeRes.json();
+
+      if (!getMeRes.ok || !getMeData.ok) {
+        return res.status(400).json({
+          success: false,
+          error: `Неверный токен бота (${getMeData.description || 'Unauthorized'}). Проверьте правильность токена из @BotFather.`
+        });
+      }
+
+      const bot = getMeData.result;
+
+      // 2. If Chat ID provided, try sending a live verification message
+      let messageSent = false;
+      let sendError: string | null = null;
+
+      if (chatId) {
+        try {
+          const appUrl = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
+          await sendTelegramMessage(
+            effectiveToken,
+            chatId,
+            `🤖 *Связь с ботом @${bot.username} успешно установлена!*\n\n` +
+            `Теперь все ваши привычки и задачи из приложения Journey будут приходить сюда в виде удобных напоминаний с кнопками выполнения.\n\n` +
+            `Напишите команду /today в любой момент, чтобы увидеть список задач!`,
+            {
+              inline_keyboard: [
+                [{ text: '🚀 Открыть приложение Journey', web_app: { url: appUrl } }]
+              ]
+            }
+          );
+          messageSent = true;
+        } catch (mErr: any) {
+          sendError = mErr.message;
+        }
+      }
+
+      // Save token for user if chatId provided
+      if (chatId && userStore[String(chatId)]) {
+        userStore[String(chatId)].botToken = effectiveToken;
+        persistStore();
+      }
+
+      res.json({
+        success: true,
+        bot,
+        messageSent,
+        sendError,
+        message: messageSent
+          ? `Бот @${bot.username} подключен! Тестовое сообщение отправлено в ваш чат.`
+          : `Бот @${bot.username} валиден! Откройте диалог с @${bot.username} в Telegram и нажмите /start.`
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        error: `Ошибка проверки бота: ${err.message}`
+      });
+    }
+  });
+
+  // API Route: Send direct Telegram reminder into chat
+  app.post('/api/send-reminder', async (req, res) => {
+    const { chatId, userId, customMessage, botToken: directToken, habits, logs } = req.body;
     const targetId = chatId || userId;
 
+    const storedUser = targetId ? userStore[String(targetId)] : null;
+    const botToken = (directToken || storedUser?.botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+
+    if (!botToken) {
+      return res.status(400).json({
+        success: false,
+        error: 'Токен Telegram бота не настроен. Введите токен вашего бота от @BotFather в окне синхронизации.'
+      });
+    }
+
     if (!targetId) {
-      return res.status(400).json({ error: 'Chat ID is required to send Telegram reminder' });
+      return res.status(400).json({
+        success: false,
+        error: 'Telegram Chat ID не указан. Введите ваш Chat ID (можно узнать в боте @userinfobot) или запустите WebApp внутри Telegram.'
+      });
     }
 
     const appUrl = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
-    const userData = userStore[String(targetId)] || {
+    const userData: UserSyncData = storedUser || {
       userId: String(targetId),
       chatId: targetId,
-      habits: req.body.habits || [],
-      logs: req.body.logs || {},
+      botToken,
+      habits: habits || [],
+      logs: logs || {},
       remindersEnabled: true,
       updatedAt: Date.now()
     };
+
+    if (habits) userData.habits = habits;
+    if (logs) userData.logs = logs;
 
     try {
       if (customMessage) {
@@ -273,37 +364,45 @@ async function startServer() {
       }
 
       const { text, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-      const reminderText = `⏰ *Напоминание Journey Care*\n\n${text}`;
+      const reminderText = `⏰ *Напоминание Journey*\n\n${text}`;
       const result = await sendTelegramMessage(botToken, targetId, reminderText, replyMarkup);
       res.json({ success: true, result });
     } catch (err: any) {
       console.error('Error sending reminder:', err);
-      res.status(500).json({ error: err.message });
+      let userFriendlyError = err.message;
+      if (err.message.includes('chat not found')) {
+        userFriendlyError = 'Чат не найден! Вы еще не нажали /start в диалоге со своим ботом. Откройте бота в Telegram, нажмите "Запустить" (/start) и попробуйте снова.';
+      } else if (err.message.includes('bot was blocked')) {
+        userFriendlyError = 'Бот заблокирован в вашем Telegram. Разблокируйте бота в чате и нажмите /start.';
+      } else if (err.message.includes('Unauthorized')) {
+        userFriendlyError = 'Неверный токен бота. Проверьте токен, полученный от @BotFather.';
+      }
+      res.status(400).json({ success: false, error: userFriendlyError });
     }
   });
 
   // API Route: Telegram Webhook Handler
   app.post('/api/telegram-webhook', async (req, res) => {
     try {
-      const botToken = process.env.TELEGRAM_BOT_TOKEN;
+      const update = req.body;
       const appUrl = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
 
-      const update = req.body;
-
       // 1. Handle Callback Queries (when user taps button like "Done")
-      if (update && update.callback_query && botToken) {
+      if (update && update.callback_query) {
         const cq = update.callback_query;
         const callbackId = cq.id;
         const data = cq.data || '';
         const chatId = cq.message?.chat?.id;
         const messageId = cq.message?.message_id;
 
-        if (data.startsWith('done_') && chatId && messageId) {
+        const userData = userStore[String(chatId)];
+        const effectiveToken = userData?.botToken || process.env.TELEGRAM_BOT_TOKEN;
+
+        if (data.startsWith('done_') && chatId && messageId && effectiveToken) {
           const parts = data.split('_');
           const habitId = parts[1];
           const dateKey = parts[2] || getTodayKey();
 
-          const userData = userStore[String(chatId)];
           if (userData) {
             const logKey = `${habitId}_${dateKey}`;
             userData.logs[logKey] = {
@@ -316,20 +415,20 @@ async function startServer() {
             userData.updatedAt = Date.now();
             persistStore();
 
-            await answerTelegramCallback(botToken, callbackId, '✨ Отлично! Задача отмечена выполненной!');
+            await answerTelegramCallback(effectiveToken, callbackId, '✨ Отлично! Задача отмечена выполненной!');
 
             // Update chat message with refreshed list
             const { text, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-            await editTelegramMessage(botToken, chatId, messageId, `⏰ *Journey Care*\n\n${text}`, replyMarkup);
+            await editTelegramMessage(effectiveToken, chatId, messageId, `⏰ *Journey Care*\n\n${text}`, replyMarkup);
           } else {
-            await answerTelegramCallback(botToken, callbackId, 'Задача отмечена!');
+            await answerTelegramCallback(effectiveToken, callbackId, 'Задача отмечена!');
           }
         }
         return res.sendStatus(200);
       }
 
       // 2. Handle Text Messages
-      if (update && update.message && update.message.chat && botToken) {
+      if (update && update.message && update.message.chat) {
         const chatId = update.message.chat.id;
         const text = (update.message.text || '').trim();
         const from = update.message.from || {};
@@ -379,31 +478,33 @@ async function startServer() {
         }
 
         const userData = userStore[String(chatId)];
+        const effectiveToken = userData?.botToken || process.env.TELEGRAM_BOT_TOKEN;
 
-        if (text.startsWith('/start')) {
-          const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-          const welcomeText = `👋 Привет, *${userName}*!\n\nЯ твой персональный ассистент *Journey*. Я буду напоминать тебе о приеме лекарств, процедурах и важных ежедневных привычках.\n\n${tasksText}`;
-
-          await sendTelegramMessage(botToken, chatId, welcomeText, replyMarkup);
-        } else if (text.startsWith('/today') || text.startsWith('/tasks') || text.toLowerCase().includes('задач') || text.toLowerCase().includes('план')) {
-          const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-          await sendTelegramMessage(botToken, chatId, tasksText, replyMarkup);
-        } else if (text.startsWith('/remind') || text.toLowerCase().includes('напомни')) {
-          const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-          const reminderText = `🔔 *Напоминание о заботе:*\n\n${tasksText}`;
-          await sendTelegramMessage(botToken, chatId, reminderText, replyMarkup);
-        } else if (text.startsWith('/help')) {
-          const helpText = `ℹ️ *Команды Journey Bot*:\n\n` +
-            `• /start — Начать работу и открыть трекер\n` +
-            `• /today — Посмотреть задачи и привычки на сегодня\n` +
-            `• /remind — Получить напоминание о текущих задачах\n` +
-            `• /help — Справка по боту\n\n` +
-            `Все изменения в Web App мгновенно синхронизируются с ботом!`;
-          await sendTelegramMessage(botToken, chatId, helpText, {
-            inline_keyboard: [
-              [{ text: '🚀 Открыть Journey', web_app: { url: appUrl } }]
-            ]
-          });
+        if (effectiveToken) {
+          if (text.startsWith('/start')) {
+            const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
+            const welcomeText = `👋 Привет, *${userName}*!\n\nЯ твой персональный ассистент *Journey*. Я буду напоминать тебе о приеме лекарств, процедурах и важных ежедневных привычках.\n\n${tasksText}`;
+            await sendTelegramMessage(effectiveToken, chatId, welcomeText, replyMarkup);
+          } else if (text.startsWith('/today') || text.startsWith('/tasks') || text.toLowerCase().includes('задач') || text.toLowerCase().includes('план')) {
+            const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
+            await sendTelegramMessage(effectiveToken, chatId, tasksText, replyMarkup);
+          } else if (text.startsWith('/remind') || text.toLowerCase().includes('напомни')) {
+            const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
+            const reminderText = `🔔 *Напоминание о заботе:*\n\n${tasksText}`;
+            await sendTelegramMessage(effectiveToken, chatId, reminderText, replyMarkup);
+          } else if (text.startsWith('/help')) {
+            const helpText = `ℹ️ *Команды Journey Bot*:\n\n` +
+              `• /start — Начать работу и открыть трекер\n` +
+              `• /today — Посмотреть задачи и привычки на сегодня\n` +
+              `• /remind — Получить напоминание о текущих задачах\n` +
+              `• /help — Справка по боту\n\n` +
+              `Все изменения в Web App мгновенно синхронизируются с ботом!`;
+            await sendTelegramMessage(effectiveToken, chatId, helpText, {
+              inline_keyboard: [
+                [{ text: '🚀 Открыть Journey', web_app: { url: appUrl } }]
+              ]
+            });
+          }
         }
       }
 
@@ -416,9 +517,10 @@ async function startServer() {
 
   // API Route: Setup Webhook automatically
   app.get('/api/setup-telegram-webhook', async (req, res) => {
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    const customToken = req.query.token as string;
+    const botToken = customToken || process.env.TELEGRAM_BOT_TOKEN;
     if (!botToken) {
-      return res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is missing in environment variables' });
+      return res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is missing' });
     }
     const host = process.env.APP_URL || (req.protocol + '://' + req.get('host'));
     const webhookUrl = `${host}/api/telegram-webhook`;
@@ -434,14 +536,19 @@ async function startServer() {
 
   // API Route: Check Bot Status & Info
   app.get('/api/bot-info', async (req, res) => {
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    const customToken = req.query.token as string;
+    const botToken = (customToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
     if (!botToken) {
       return res.json({ configured: false, message: 'TELEGRAM_BOT_TOKEN is not set' });
     }
     try {
       const resp = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
       const data = await resp.json();
-      res.json({ configured: true, bot: data.result });
+      if (data.ok) {
+        res.json({ configured: true, bot: data.result });
+      } else {
+        res.json({ configured: false, error: data.description });
+      }
     } catch (e: any) {
       res.json({ configured: false, error: e.message });
     }
@@ -449,9 +556,6 @@ async function startServer() {
 
   // Periodic Reminder Service (Runs in background every 60s)
   setInterval(async () => {
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
-    if (!botToken) return;
-
     const now = new Date();
     const currentHour = now.getHours();
     const todayKey = getTodayKey();
@@ -465,7 +569,8 @@ async function startServer() {
     if (!timeSlot) return;
 
     for (const [id, userData] of Object.entries(userStore)) {
-      if (!userData.remindersEnabled || !userData.chatId) continue;
+      const botToken = userData.botToken || process.env.TELEGRAM_BOT_TOKEN;
+      if (!botToken || !userData.remindersEnabled || !userData.chatId) continue;
 
       // Check if reminder was already sent today for this time slot
       if (userData.lastReminderDate === todayKey && userData.lastReminderTimeSlot === timeSlot) {
@@ -485,7 +590,7 @@ async function startServer() {
         try {
           const appUrl = process.env.APP_URL || 'https://t.me';
           const { text, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-          const reminderText = `⏰ *Напоминание Journey Care*\n\nПора уделить внимание здоровью и привычкам!\n\n${text}`;
+          const reminderText = `⏰ *Напоминание Journey*\n\nПора уделить внимание здоровью и привычкам!\n\n${text}`;
           
           await sendTelegramMessage(botToken, userData.chatId, reminderText, replyMarkup);
 

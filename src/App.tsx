@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Habit, HabitLog, TelegramUser } from './types';
 import { formatDateKey } from './utils/dateUtils';
 import { initTelegramWebApp, triggerHaptic } from './utils/telegram';
+import { playReminderChime, showSystemNotification } from './utils/notifications';
 
 import { Header } from './components/Header';
 import { WeekDateStrip } from './components/WeekDateStrip';
@@ -11,14 +12,27 @@ import { JourneyTaskList } from './components/JourneyTaskList';
 import { MonthPickerModal } from './components/MonthPickerModal';
 import { CreateHabitModal } from './components/CreateHabitModal';
 import { TelegramSyncModal } from './components/TelegramSyncModal';
+import { BotChatView } from './components/BotChatView';
+import { NotificationToast, ActiveReminderNotification } from './components/NotificationToast';
 
 const LOCAL_STORAGE_HABITS_KEY = 'journey_care_tasks_v1';
 const LOCAL_STORAGE_LOGS_KEY = 'journey_care_logs_v1';
 const LOCAL_STORAGE_CHAT_ID_KEY = 'journey_chat_id_v1';
+const LOCAL_STORAGE_BOT_TOKEN_KEY = 'journey_bot_token_v1';
 const LOCAL_STORAGE_REMINDERS_KEY = 'journey_reminders_enabled_v1';
 
 export default function App() {
+  const [activeView, setActiveView] = useState<'tracker' | 'chat'>('tracker');
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
+
+  const [botToken, setBotToken] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LOCAL_STORAGE_BOT_TOKEN_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
   const [customChatId, setCustomChatId] = useState<string>(() => {
     try {
       return localStorage.getItem(LOCAL_STORAGE_CHAT_ID_KEY) || '';
@@ -35,6 +49,8 @@ export default function App() {
       return true;
     }
   });
+
+  const [activeToast, setActiveToast] = useState<ActiveReminderNotification | null>(null);
 
   // Initialize Telegram WebApp
   useEffect(() => {
@@ -98,6 +114,14 @@ export default function App() {
     return {};
   });
 
+  // Calculate pending tasks for today
+  const pendingTasksToday = habits.filter((h) => {
+    if (h.archived) return false;
+    if (h.date && h.date !== selectedDateKey) return false;
+    const logKey = `${h.id}_${selectedDateKey}`;
+    return logs[logKey]?.status !== 'done';
+  });
+
   // Sync to backend server
   const syncToBackend = useCallback((currentHabits: Habit[], currentLogs: Record<string, HabitLog>) => {
     const effectiveChatId = customChatId || (telegramUser?.id ? String(telegramUser.id) : '');
@@ -107,6 +131,7 @@ export default function App() {
       body: JSON.stringify({
         userId: effectiveChatId || 'guest',
         chatId: effectiveChatId,
+        botToken: botToken || undefined,
         username: telegramUser?.username,
         firstName: telegramUser?.first_name,
         habits: currentHabits,
@@ -114,7 +139,7 @@ export default function App() {
         remindersEnabled
       })
     }).catch((err) => console.log('Sync to backend status:', err.message));
-  }, [customChatId, telegramUser, remindersEnabled]);
+  }, [customChatId, telegramUser, botToken, remindersEnabled]);
 
   // Persist habits and sync
   useEffect(() => {
@@ -144,6 +169,14 @@ export default function App() {
       console.error(e);
     }
   }, [customChatId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_BOT_TOKEN_KEY, botToken);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [botToken]);
 
   useEffect(() => {
     try {
@@ -179,6 +212,68 @@ export default function App() {
     }));
   };
 
+  // Trigger test/instant reminder (both in-app toast, audio chime, and optional Telegram dispatch)
+  const handleTriggerInstantReminder = (delaySeconds = 0) => {
+    const pending = habits.find((h) => {
+      const logKey = `${h.id}_${selectedDateKey}`;
+      return logs[logKey]?.status !== 'done';
+    }) || habits[0];
+
+    const messageText = pending
+      ? `Пора уделить время: «${pending.title}» (${pending.notes || 'запланировано на сегодня'})`
+      : 'Все дела на сегодня выполнены! Вы отлично справляетесь!';
+
+    const fireReminder = () => {
+      playReminderChime();
+      triggerHaptic('success');
+
+      setActiveToast({
+        id: `toast_${Date.now()}`,
+        title: 'Напоминание Journey Care',
+        message: messageText,
+        taskId: pending?.id,
+        taskTitle: pending?.title,
+        icon: pending?.icon || '💊'
+      });
+
+      showSystemNotification('⏰ Journey Care', messageText, pending?.icon || '💊');
+
+      // Auto-hide toast after 8 seconds
+      setTimeout(() => {
+        setActiveToast((current) => (current?.id.startsWith('toast_') ? null : current));
+      }, 8000);
+
+      // Also trigger backend telegram notification if configured
+      const targetChatId = customChatId || (telegramUser?.id ? String(telegramUser.id) : '');
+      if (botToken && targetChatId) {
+        fetch('/api/send-reminder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chatId: targetChatId,
+            userId: targetChatId,
+            botToken,
+            habits,
+            logs
+          })
+        }).catch(() => {});
+      }
+    };
+
+    if (delaySeconds > 0) {
+      setActiveToast({
+        id: `scheduled_${Date.now()}`,
+        title: 'Таймер запущен ⏱️',
+        message: `Напоминание появится через ${delaySeconds} секунд...`
+      });
+      setTimeout(() => {
+        fireReminder();
+      }, delaySeconds * 1000);
+    } else {
+      fireReminder();
+    }
+  };
+
   // Save habit
   const handleSaveHabit = (data: Partial<Habit>) => {
     if (data.id) {
@@ -211,53 +306,80 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8F8FA] text-neutral-900 flex flex-col max-w-md mx-auto relative shadow-2xl font-sans selection:bg-neutral-200">
-      {/* Top Header */}
+      {/* Floating Interactive Notification Toast */}
+      <NotificationToast
+        notification={activeToast}
+        onClose={() => setActiveToast(null)}
+        onCompleteTask={(id) => handleToggleStatus(id)}
+        onOpenChat={() => setActiveView('chat')}
+      />
+
+      {/* Top Header with Segmented View Switcher */}
       <Header
+        activeView={activeView}
+        onViewChange={setActiveView}
         onOpenCreate={() => {
           setEditingHabit(null);
           setIsCreateModalOpen(true);
         }}
         onOpenSync={() => setIsSyncModalOpen(true)}
         remindersEnabled={remindersEnabled}
+        pendingCount={pendingTasksToday.length}
       />
 
-      <main className="flex-1 space-y-1">
-        {/* Horizontal Date Strip (Tue 15, Wed 16, Thu 17, Fri 18...) */}
-        <WeekDateStrip
-          selectedDate={selectedDate}
-          onSelectDate={(d) => setSelectedDate(d)}
-          logs={logs}
-        />
+      {/* Main View Area */}
+      {activeView === 'tracker' ? (
+        <main className="flex-1 space-y-1 pb-8">
+          {/* Horizontal Date Strip */}
+          <WeekDateStrip
+            selectedDate={selectedDate}
+            onSelectDate={(d) => setSelectedDate(d)}
+            logs={logs}
+          />
 
-        {/* Date Selector Pill (e.g. June 18 ∨) */}
-        <DateSelectorPill
-          selectedDate={selectedDate}
-          onOpenMonthPicker={() => setIsMonthPickerOpen(true)}
-        />
+          {/* Date Selector Pill (e.g. June 18 ∨) */}
+          <DateSelectorPill
+            selectedDate={selectedDate}
+            onOpenMonthPicker={() => setIsMonthPickerOpen(true)}
+          />
 
-        {/* Insight Banner (Lumina Insight) */}
-        <InsightBanner
-          selectedDate={selectedDate}
-          logs={logs}
-        />
+          {/* Insight Banner (Lumina Insight) */}
+          <InsightBanner
+            selectedDate={selectedDate}
+            logs={logs}
+          />
 
-        {/* Today's Journey / Care Tasks List */}
-        <JourneyTaskList
-          selectedDate={selectedDate}
+          {/* Today's Journey / Care Tasks List */}
+          <JourneyTaskList
+            selectedDate={selectedDate}
+            habits={habits}
+            logs={logs}
+            onToggleStatus={handleToggleStatus}
+            onOpenCreate={() => {
+              setEditingHabit(null);
+              setIsCreateModalOpen(true);
+            }}
+            onEditHabit={(h) => {
+              setEditingHabit(h);
+              setIsCreateModalOpen(true);
+            }}
+            onDeleteHabit={handleDeleteHabit}
+          />
+        </main>
+      ) : (
+        /* Interactive Telegram Bot Chat View */
+        <BotChatView
           habits={habits}
           logs={logs}
+          selectedDate={selectedDate}
           onToggleStatus={handleToggleStatus}
-          onOpenCreate={() => {
-            setEditingHabit(null);
-            setIsCreateModalOpen(true);
-          }}
-          onEditHabit={(h) => {
-            setEditingHabit(h);
-            setIsCreateModalOpen(true);
-          }}
-          onDeleteHabit={handleDeleteHabit}
+          telegramUser={telegramUser}
+          botToken={botToken}
+          customChatId={customChatId}
+          onOpenSettings={() => setIsSyncModalOpen(true)}
+          onTriggerInstantReminder={handleTriggerInstantReminder}
         />
-      </main>
+      )}
 
       {/* Modals */}
       <CreateHabitModal
@@ -284,8 +406,11 @@ export default function App() {
         logs={logs}
         customChatId={customChatId}
         onSaveCustomChatId={setCustomChatId}
+        botToken={botToken}
+        onSaveBotToken={setBotToken}
         remindersEnabled={remindersEnabled}
         onToggleReminders={setRemindersEnabled}
+        onTriggerTestReminder={handleTriggerInstantReminder}
       />
     </div>
   );
