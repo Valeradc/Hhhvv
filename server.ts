@@ -793,26 +793,132 @@ async function startServer() {
                 const welcomeText =
                   `👋 Привет, *${firstName}*!\n\n` +
                   `Я твой персональный трекер задач с напоминаниями.\n\n` +
-                  `Нажми кнопку ниже, чтобы открыть трекер, добавить задачи и настроить время напоминания!`;
+                  `Нажми кнопку *«🚀 Открыть трекер»* ниже, чтобы добавлять задачи и настраивать время напоминания!\n\n` +
+                  `Доступные команды:\n` +
+                  `• \`/tasks\` — Список всех задач с номерами и статусом\n` +
+                  `• \`/done <ID>\` — Отметить задачу выполненной (например \`/done 1\`)\n` +
+                  `• \`/help\` — Справка по боту`;
                 
                 await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, welcomeText, {
                   inline_keyboard: [
                     [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
                   ]
                 });
-              } else if (text.startsWith('/today') || text.startsWith('/tasks')) {
-                const { text: tasksText, replyMarkup } = formatTodayTasksMessage(userData, appUrl);
-                await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, tasksText, replyMarkup);
+              } else if (text.startsWith('/tasks')) {
+                const habits = userData.habits || [];
+                const logs = userData.logs || {};
+                const todayKey = getTodayKey();
+
+                if (habits.length === 0) {
+                  await sendTelegramMessage(
+                    DEFAULT_BOT_TOKEN,
+                    chatId,
+                    `📭 *Нет активных задач.* Нажмите «Открыть трекер», чтобы создать новую!`,
+                    {
+                      inline_keyboard: [
+                        [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
+                      ]
+                    }
+                  );
+                } else {
+                  // Sort: pending first, then by time
+                  const sortedHabits = [...habits].sort((a, b) => {
+                    const aLog = logs[`${a.id}_${todayKey}`]?.status === 'done';
+                    const bLog = logs[`${b.id}_${todayKey}`]?.status === 'done';
+                    if (aLog !== bLog) return aLog ? 1 : -1;
+                    const aTime = (a as any).dueTime || '99:99';
+                    const bTime = (b as any).dueTime || '99:99';
+                    return aTime.localeCompare(bTime);
+                  });
+
+                  let msgText = `📋 *Ваш список задач:*\n\n`;
+                  const inlineBtns: any[] = [];
+
+                  sortedHabits.forEach((h, index) => {
+                    const num = index + 1;
+                    const logKey = `${h.id}_${todayKey}`;
+                    const isDone = logs[logKey]?.status === 'done';
+                    const taskTime = (h as any).dueTime || h.notes?.match(/(\d{1,2}:\d{2})/)?.[1];
+                    const timeStr = taskTime ? ` | ⏰ \`${taskTime}\`` : '';
+
+                    let statusStr = '⬜ Ожидает';
+                    if (isDone) {
+                      statusStr = '✅ Выполнено';
+                    }
+
+                    msgText += `🔹 *[#${num}]* ${h.icon || '📌'} *${h.title}*${timeStr}\n   Статус: _${statusStr}_\n\n`;
+
+                    if (!isDone) {
+                      inlineBtns.push([
+                        {
+                          text: `✅ Выполнить #${num}: ${h.title.slice(0, 18)}`,
+                          callback_data: `done_${h.id}_${todayKey}`
+                        }
+                      ]);
+                    }
+                  });
+
+                  inlineBtns.push([
+                    { text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }
+                  ]);
+
+                  msgText += `💡 _Чтобы отметить задачу, напишите \`/done <ID>\` (например \`/done 1\`) или нажмите кнопку ниже._`;
+
+                  await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, msgText, {
+                    inline_keyboard: inlineBtns
+                  });
+                }
+              } else if (text.startsWith('/done')) {
+                const parts = text.split(' ').filter(Boolean);
+                if (parts.length < 2) {
+                  await sendTelegramMessage(
+                    DEFAULT_BOT_TOKEN,
+                    chatId,
+                    `⚠️ Пожалуйста, укажите номер задачи. Например:\n\`/done 1\``
+                  );
+                } else {
+                  const targetNum = parseInt(parts[1], 10);
+                  const habits = userData.habits || [];
+                  const todayKey = getTodayKey();
+
+                  if (isNaN(targetNum) || targetNum < 1 || targetNum > habits.length) {
+                    await sendTelegramMessage(
+                      DEFAULT_BOT_TOKEN,
+                      chatId,
+                      `❌ Задача с номером *#${parts[1]}* не найдена. Посмотрите список задач через команду /tasks.`
+                    );
+                  } else {
+                    const habit = habits[targetNum - 1];
+                    const logKey = `${habit.id}_${todayKey}`;
+                    userData.logs[logKey] = {
+                      habitId: habit.id,
+                      date: todayKey,
+                      status: 'done',
+                      currentValue: 1,
+                      updatedAt: Date.now()
+                    };
+                    persistStore();
+
+                    await sendTelegramMessage(
+                      DEFAULT_BOT_TOKEN,
+                      chatId,
+                      `🎉 Задача *#${targetNum}* («${habit.title}») успешно отмечена выполненной! ✅`
+                    );
+                  }
+                }
               } else if (text.startsWith('/remind') || text.toLowerCase().includes('напомни')) {
                 const { text: tasksText, replyMarkup } = formatCheckInReminderMessage(userData, appUrl);
                 await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, tasksText, replyMarkup);
               } else if (text.startsWith('/help')) {
                 const helpText =
-                  `ℹ️ *Команды бота:*\n\n` +
-                  `• /start — Главное меню и запуск трекера\n` +
-                  `• /tasks — Список текущих задач\n` +
-                  `• /remind — Проверить невыполненные задачи\n` +
-                  `• /help — Справка`;
+                  `📖 *Справка по боту:*\\n\\n` +
+                  `1. Нажмите кнопку *«🚀 Открыть трекер задач»* внизу экрана, чтобы открыть приложение.\\n` +
+                  `2. В приложении добавляйте задачи и указывайте точное время напоминания.\\n` +
+                  `3. В указанное время бот сам пришлет уведомление в этот чат с кнопкой быстрой отметки!\\n\\n` +
+                  `🔹 *Команды чата:*\\n` +
+                  `• \`/tasks\` — показать задачи с номерами, сроком и статусом\\n` +
+                  `• \`/done 1\` — отметить задачу №1 выполненной\\n` +
+                  `• \`/help\` — справка`;
                 await sendTelegramMessage(DEFAULT_BOT_TOKEN, chatId, helpText, {
                   inline_keyboard: [
                     [{ text: '🚀 Открыть трекер задач', web_app: { url: appUrl } }]
